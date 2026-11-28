@@ -62,7 +62,7 @@ that patch the same game code still require compatibility testing. Only one
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or both `HighFrequencyCamera=1` and `RawMouseInput=1`. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
 | `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
-| `PreserveNativeMovementTaps` | `1` | Preserves native movement and blend duration for an interrupted initial idle-to-locomotion blend returning to idle of the same stance. Requires `SmoothAnimationBlendInterruptions=1`. |
+| `PreserveNativeMovementTaps` | `1` | Preserves native movement and blend duration for isolated and consecutive taps from native idle to locomotion and back to idle of the same stance. Requires `SmoothAnimationBlendInterruptions=1`. |
 | `RemotePlayerInterpolation` | `1` | Interpolates the on-foot third-person bodies of remote players on a multiplayer client. Adds up to 100 ms of visual delay and is independent of the camera and Raw Input options. |
 | `RemotePlayerAnimationInterpolation` | `1` | Blends the rendered skeletal poses of remote players on foot between consecutive game updates. Can run independently of `RemotePlayerInterpolation`. Adds up to one game update of pose delay (normally 16 ms). |
 
@@ -233,11 +233,15 @@ is enabled. Test offline first.
 ### Preserve native movement taps
 
 Set `PreserveNativeMovementTaps=1` in `[PatchGroups]` or enable the
-Movement checkbox (default: on). If a player starts moving from a settled
-idle and returns to idle of the same stance before the initial blend
-completes, both interruption fixes are bypassed for that transition.
-The native primary track, root motion, pose, and nominal duration are retained.
-No fixed time threshold is used. Changes between movement directions,
-stance changes, rolls and jumps retain the existing behavior. Setting this
+Movement checkbox (default: on). If a player starts moving from idle and
+returns to idle of the same stance before the initial blend completes,
+both interruption fixes are bypassed for that return. Consecutive taps
+also retain native behavior when the preceding idle-to-idle blend is
+still active: the next departure preserves the original idle primary.
+This requires known native idle provenance with no frozen movement
+snapshot or residual movement source. The native primary track, root motion,
+pose, and nominal duration are retained. No fixed time threshold is used.
+Direct changes between movement directions, stance changes, rolls and jumps
+retain the existing behavior. Setting this
 option to 0 restores the previous blend-fix behavior. It has no effect when
 `SmoothAnimationBlendInterruptions=0`.

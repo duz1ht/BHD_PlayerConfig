@@ -276,7 +276,68 @@ static bool NativeTapRegression(){
     std::printf("PASS native tap policy: %u eligible cases, disabled option, completed blends, mixed sources, stance changes, directions, rolls, jumps and unknown history.\n",cases);
     return cases>0;
 }
+static bool ConsecutiveTapRegression(){
+    unsigned cases=0;
+    // The source history must survive a native return and the subsequent
+    // interruption of that idle-only blend, without acquiring movement weight.
+    for(uint32_t idle:{1u,2u,0xdu,0xeu})
+    for(uint32_t dest:{1u,2u,0xdu,0xeu}){
+        const auto stance=IdleStance(idle);
+        if(IdleStance(dest)!=stance)continue;
+        for(uint32_t first=0;first<256;++first)
+        for(uint32_t second=0;second<256;++second){
+            if(MovementStance(first)!=stance||MovementStance(second)!=stance)continue;
+            for(int nominal:{9,13})
+            for(int held=1;held<nominal;++held)
+            for(int idleTicks=1;idleTicks<nominal;++idleTicks){
+                auto source=OneState(idle);
+                uint32_t current=first;
+                // Repeat 3 times, including the second direction and an
+                // idle variant change, without settling the return blend.
+                for(unsigned n=0;n<3;++n){
+                    PendingBlend release{};release.known=release.hadBlend=true;
+                    release.source=source;release.before=MixStates(source,current,float(held)/nominal);
+                    release.target=dest;
+                    if(!PreserveTap(true,release,false,current,dest))return false;
+                    release.nativeTap=true;
+                    if(SelectDuration(release,nominal)!=nominal||
+                       !TransitionSource(release,source)||source!=OneState(idle))return false;
+                    PendingBlend press{};press.known=press.hadBlend=true;press.source=source;
+                    press.before=MixStates(source,dest,float(idleTicks)/nominal);
+                    press.target=(n%2)?first:second;
+                    if(!PreserveTap(true,press,false,dest,press.target)||
+                       PreserveTap(false,press,false,dest,press.target)||
+                       PreserveTap(true,press,true,dest,press.target))return false;
+                    press.nativeTap=true;
+                    if(SelectDuration(press,nominal)!=nominal||
+                       !TransitionSource(press,source)||source!=OneState(idle))return false;
+                    current=press.target;
+                    ++cases;
+                }
+            }
+        }
+    }
+    // A return to idle after established locomotion, or one still carrying
+    // movement influence, is not a native idle-only blend.
+    PendingBlend p{};p.known=p.hadBlend=true;
+    for(uint32_t move:{0x24u,0x26u,0x28u,0x2au}){
+        p.source=OneState(move);p.before=MixStates(p.source,1,.5f);
+        if(PreserveTap(true,p,false,1,0x26))return false;
+        p.source=MixStates(OneState(1),move,.001f);
+        if(PreserveTap(true,p,false,1,0x26))return false;
+    }
+    p.source=OneState(1);p.source[0x24]=.00001f;
+    if(PreserveTap(true,p,false,1,0x26))return false;
+    p.source=OneState(1);
+    for(uint32_t target:{0xdu,0xeu,0x34u,0x3cu,0x5fu,0x60u,0x72u,0x73u})
+        if(PreserveTap(true,p,false,1,target))return false;
+    p.known=false;if(PreserveTap(true,p,false,1,0x26))return false;
+    p.known=true;p.hadBlend=false;if(PreserveTap(true,p,false,1,0x26))return false;
+    std::printf("PASS consecutive native taps: %u interrupted idle departures/returns, residual-motion, frozen, disabled, unknown and stance-change guards.\n",cases);
+    return cases>0;
+}
 int main(int argc,char** argv){
+    if(!ConsecutiveTapRegression())return 15;
     if(!NativeTapRegression())return 14;
     if(!AdaptiveRegression())return 13;
     if(!EndpointKeyRegression()){std::puts("FAIL: terminal key regression");return 11;}

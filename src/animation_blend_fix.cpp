@@ -197,13 +197,28 @@ Stance MovementStance(uint32_t id){
 bool PreserveTap(bool enabled,const PendingBlend& p,bool frozen,
                  uint32_t current,uint32_t requested){
     if(!enabled||!p.known||!p.hadBlend||frozen||current==requested)return false;
-    const auto stance=IdleStance(requested);
-    if(stance==Stance::None||MovementStance(current)!=stance)return false;
-    // The actual native primary must still be the original idle. A pure
-    // OneState source is recorded when a blend starts from a settled state.
-    // Never drop an accumulated movement snapshot to force a native tap.
-    for(uint32_t id:{1u,2u,0xdu,0xeu})
-        if(IdleStance(id)==stance&&p.source[id]==1.f)return true;
+    // A native tap returns to the old idle primary, leaving an idle-to-idle
+    // blend active. A new movement may interrupt that blend before it ends.
+    // Keep the native primary in BOTH directions of this sequence:
+    // idle -> locomotion and incomplete locomotion -> idle.
+    // Never discard a frozen movement snapshot or an unknown source.
+    const auto fromIdle=IdleStance(current);
+    const auto toIdle=IdleStance(requested);
+    Stance stance=Stance::None;
+    if(fromIdle!=Stance::None&&MovementStance(requested)==fromIdle)
+        stance=fromIdle;
+    else if(toIdle!=Stance::None&&MovementStance(current)==toIdle)
+        stance=toIdle;
+    if(stance==Stance::None)return false;
+    // With no frozen snapshot the actual primary is a single native track.
+    // Require exact idle provenance, not merely a small movement weight.
+    for(uint32_t id:{1u,2u,0xdu,0xeu}){
+        if(IdleStance(id)!=stance||p.source[id]!=1.f)continue;
+        bool pure=true;
+        for(size_t i=0;i<p.source.size();++i)
+            if(i!=id&&p.source[i]!=0.f){pure=false;break;}
+        if(pure)return true;
+    }
     return false;
 }
 bool TransitionSource(const PendingBlend& p,StateWeights& source){
@@ -265,6 +280,7 @@ void UpdateRootImpl(int32_t* output,State* s,uintptr_t actor){
     const auto requested=Read<uint32_t>(actor+0x164);
     if(g_pending&&g_pending->state==s&&g_pending->nativeTap){
         // Run the native root update with both original tracks and duration.
+        // Also bypass on departure from an unfinished native idle-only blend.
         // Invalidate the palette snapshot as well: rendering stays native.
         g_snapshot.valid=false;
         original(output,s,actor);
@@ -311,7 +327,7 @@ void __cdecl UpdateRoot(int32_t* output,State* s,uintptr_t actor){
     const auto previousId=s->id;
     const auto requested=Read<uint32_t>(actor+0x164);
     p.nativeTap=PreserveTap(g_preserveTaps,p,
-        g_influence.requiresSnapshot||g_snapshot.Matches(actor,s),previousId,requested);
+        (p.hadBlend&&g_influence.requiresSnapshot)||g_snapshot.Matches(actor,s),previousId,requested);
     auto* prior=g_pending;g_pending=&p;
     UpdateRootImpl(output,s,actor);
     g_pending=prior;
