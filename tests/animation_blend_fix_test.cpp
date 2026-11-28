@@ -180,6 +180,35 @@ static bool AdaptiveRegression(){
             if(ticks<1||ticks>nominal||ticks>AdaptiveTicks(nominal,(k-1)/100.f))return false;
         }
     }
+    // Standing idle variants must be equivalent ONLY for duration selection.
+    // Reproduce the native idle-counter reset on a quick A/D tap.
+    p.known=p.hadBlend=p.captured=true;
+    unsigned idleCases=0;
+    for(uint32_t initial:{1u,2u})for(uint32_t idle:{1u,2u})
+    for(uint32_t move:{0x2au,0x26u})for(int nominal:{9,13}){
+        for(int held=1;held<nominal;++held){
+            p.before=MixStates(OneState(initial),move,float(held)/nominal);
+            p.target=idle;
+            if(SelectDuration(p,nominal)!=held)return false;
+            if(!Close(p.before[initial],1.f-float(held)/nominal)||
+               p.before[3-initial]!=0)return false;
+            // Preserve independence of crouch/prone and other directions.
+            for(uint32_t other:{0xdu,0xeu,0x28u}){
+                p.target=other;if(SelectDuration(p,nominal)!=nominal)return false;
+            }
+            ++idleCases;
+        }
+    }
+    // Both standing idle variants may contribute to a composite snapshot.
+    p.before=MixStates(MixStates(OneState(2),1,.5f),0x2a,.25f);
+    for(uint32_t idle:{1u,2u}){
+        p.target=idle;if(SelectDuration(p,13)!=3)return false;
+    }
+    p.target=0x26;if(SelectDuration(p,13)!=13)return false;
+    p.target=1;p.captured=false;if(SelectDuration(p,13)!=13)return false;
+    p.captured=true;p.known=false;if(SelectDuration(p,13)!=13)return false;
+    p.known=true;
+    std::printf("PASS standing idle equivalence: %u tap cases, mixed idle weights, independent stances and directions, guarded fallback.\n",idleCases);
     constexpr uint32_t ids[]={0x24,0x2a,0x28,0x26};
     auto weights=OneState(ids[0]);unsigned shortened=0;
     for(unsigned i=1;i<=2000;++i){

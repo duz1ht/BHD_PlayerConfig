@@ -183,7 +183,14 @@ thread_local PendingBlend* g_pending=nullptr;
 using BlendInit=void(__cdecl*)(State*,uintptr_t,int,uint32_t);
 int SelectDuration(const PendingBlend& p,int nominal){
     if(!p.known||!p.hadBlend||!p.captured||p.target>=p.before.size())return nominal;
-    return AdaptiveTicks(nominal,p.before[p.target]);
+    // DELTA01.ADM uses IDs 1 and 2 for standing idle variants.
+    // The native selector resets its idle counter as soon as movement starts,
+    // so a short tap can return to ID 1 even if it started from ID 2.
+    // Count both as standing idle for duration only; keep actual clip, state,
+    // captured pose, root motion, and all other animation IDs independent.
+    const float existing=(p.target==1||p.target==2)
+        ? p.before[1]+p.before[2] : p.before[p.target];
+    return AdaptiveTicks(nominal,existing);
 }
 void __cdecl BeginBlend(State* s,uintptr_t clip,int duration,uint32_t flags){
     auto* p=g_pending;

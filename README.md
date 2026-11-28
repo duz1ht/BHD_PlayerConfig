@@ -220,6 +220,10 @@ Set `AdaptiveBlendDuration=1` in `[PatchGroups]` or use the Movement checkbox.
 Requires `SmoothAnimationBlendInterruptions=1`; otherwise it has no effect.
 For a successfully captured interruption, the native 9- or 13-tick duration
 is multiplied by (1 - existing destination-state weight), rounded to the
-nearest tick and clamped to at least one tick. Normal transitions and unknown
+nearest tick and clamped to at least one tick. Both standing idle variants
+(IDs 1 and 2) contribute to the same duration calculation, preventing a short
+movement tap from restarting a full-duration blend solely because the idle
+variant changed. The actual animations and captured pose/root motion are
+unchanged. Other states remain independent. Normal transitions and unknown
 state histories retain their native duration. Default: on when the parent fix
 is enabled. Test offline first.
