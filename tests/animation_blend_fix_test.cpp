@@ -225,7 +225,59 @@ static bool AdaptiveRegression(){
     std::printf("PASS adaptive duration: 9/13-tick bounds, reversals, new targets, failed captures, 2000 circular transitions (%u shortened).\n",shortened);
     return true;
 }
+static bool NativeTapRegression(){
+    unsigned cases=0;
+    for(uint32_t idle:{1u,2u,0xdu,0xeu})
+    for(uint32_t move=0;move<256;++move)
+    for(uint32_t dest:{1u,2u,0xdu,0xeu})
+    for(int nominal:{9,13}){
+        if(MovementStance(move)==Stance::None)continue;
+        for(int held=1;held<nominal;++held){
+            PendingBlend p{};p.known=p.hadBlend=true;p.target=dest;
+            p.source=OneState(idle);
+            p.before=MixStates(p.source,move,float(held)/nominal);
+            const bool expected=IdleStance(idle)==MovementStance(move)&&
+                                IdleStance(dest)==MovementStance(move);
+            if(PreserveTap(true,p,false,move,dest)!=expected)return false;
+            if(PreserveTap(false,p,false,move,dest)||
+               PreserveTap(true,p,true,move,dest))return false;
+            if(expected){
+                p.nativeTap=true;
+                // The native source survives and no adaptive shortening
+                // may occur, even if a capture flag were accidentally set.
+                p.captured=true;
+                StateWeights source{};
+                if(SelectDuration(p,nominal)!=nominal||
+                   !TransitionSource(p,source)||source!=OneState(idle))return false;
+                p.captured=false;
+                if(!TransitionSource(p,source)||source!=OneState(idle))return false;
+                p.nativeTap=false;p.captured=true;
+                if(!TransitionSource(p,source)||source!=p.before)return false;
+                p.hadBlend=false;
+                if(PreserveTap(true,p,false,move,dest))return false;
+                ++cases;
+            }
+        }
+    }
+    PendingBlend p{};p.known=p.hadBlend=true;p.source=OneState(1);
+    p.before=MixStates(p.source,0x2a,.25f);
+    for(uint32_t next:{0x24u,0x26u,0x28u,0x5fu,0x60u,0x72u,0x73u})
+        if(PreserveTap(true,p,false,0x2a,next))return false;
+    for(uint32_t move:{0x5fu,0x60u,0x72u,0x73u})
+        if(PreserveTap(true,p,false,move,1))return false;
+    p.source=OneState(0x24);
+    if(PreserveTap(true,p,false,0x2a,1))return false;
+    p.source=MixStates(OneState(1),0x24,.25f);
+    if(PreserveTap(true,p,false,0x2a,1))return false;
+    p.source=OneState(1);p.known=false;
+    if(PreserveTap(true,p,false,0x2a,1))return false;
+    StateWeights out{};
+    if(TransitionSource(p,out))return false;
+    std::printf("PASS native tap policy: %u eligible cases, disabled option, completed blends, mixed sources, stance changes, directions, rolls, jumps and unknown history.\n",cases);
+    return cases>0;
+}
 int main(int argc,char** argv){
+    if(!NativeTapRegression())return 14;
     if(!AdaptiveRegression())return 13;
     if(!EndpointKeyRegression()){std::puts("FAIL: terminal key regression");return 11;}
     if(argc>1&&!RetailRegression(argv[1]))return 12;

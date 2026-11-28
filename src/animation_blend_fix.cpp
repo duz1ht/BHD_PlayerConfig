@@ -140,7 +140,7 @@ struct Snapshot {
     }
 };
 Snapshot g_snapshot;
-bool g_enabled=false, g_adaptive=false;
+bool g_enabled=false, g_adaptive=false, g_preserveTaps=false;
 using StateWeights=std::array<float,256>;
 StateWeights OneState(uint32_t id){
     StateWeights result{};if(id<result.size())result[id]=1;return result;
@@ -176,13 +176,46 @@ struct InfluenceHistory {
 InfluenceHistory g_influence;
 struct PendingBlend {
     uintptr_t actor=0;State* state=nullptr;StateWeights source{},before{};
-    bool known=false,hadBlend=false,captured=false,started=false;
+    bool known=false,hadBlend=false,captured=false,started=false,nativeTap=false;
     uint32_t target=0;
 };
+// Only ordinary locomotion can be a movement tap. A stance change, roll
+// or jump is not a tap, nor is a blend between two moving directions.
+enum class Stance { None, Standing, Crouched, Prone };
+Stance IdleStance(uint32_t id){
+    if(id==1||id==2)return Stance::Standing;
+    if(id==0xd)return Stance::Crouched;
+    if(id==0xe)return Stance::Prone;
+    return Stance::None;
+}
+Stance MovementStance(uint32_t id){
+    if((id>=0x24&&id<=0x33)||id==0x64||id==0x65)return Stance::Standing;
+    if(id>=0x34&&id<=0x3b)return Stance::Crouched;
+    if(id>=0x3c&&id<=0x43)return Stance::Prone;
+    return Stance::None;
+}
+bool PreserveTap(bool enabled,const PendingBlend& p,bool frozen,
+                 uint32_t current,uint32_t requested){
+    if(!enabled||!p.known||!p.hadBlend||frozen||current==requested)return false;
+    const auto stance=IdleStance(requested);
+    if(stance==Stance::None||MovementStance(current)!=stance)return false;
+    // The actual native primary must still be the original idle. A pure
+    // OneState source is recorded when a blend starts from a settled state.
+    // Never drop an accumulated movement snapshot to force a native tap.
+    for(uint32_t id:{1u,2u,0xdu,0xeu})
+        if(IdleStance(id)==stance&&p.source[id]==1.f)return true;
+    return false;
+}
+bool TransitionSource(const PendingBlend& p,StateWeights& source){
+    if(!p.known)return false;
+    if(p.nativeTap){source=p.source;return true;}
+    if(p.hadBlend&&!p.captured)return false;
+    source=p.before;return true;
+}
 thread_local PendingBlend* g_pending=nullptr;
 using BlendInit=void(__cdecl*)(State*,uintptr_t,int,uint32_t);
 int SelectDuration(const PendingBlend& p,int nominal){
-    if(!p.known||!p.hadBlend||!p.captured||p.target>=p.before.size())return nominal;
+    if(p.nativeTap||!p.known||!p.hadBlend||!p.captured||p.target>=p.before.size())return nominal;
     // DELTA01.ADM uses IDs 1 and 2 for standing idle variants.
     // The native selector resets its idle counter as soon as movement starts,
     // so a short tap can return to ID 1 even if it started from ID 2.
@@ -230,6 +263,13 @@ void UpdateRootImpl(int32_t* output,State* s,uintptr_t actor){
     bool frozen=g_snapshot.Matches(actor,s);
     if(!frozen)g_snapshot.valid=false;
     const auto requested=Read<uint32_t>(actor+0x164);
+    if(g_pending&&g_pending->state==s&&g_pending->nativeTap){
+        // Run the native root update with both original tracks and duration.
+        // Invalidate the palette snapshot as well: rendering stays native.
+        g_snapshot.valid=false;
+        original(output,s,actor);
+        return;
+    }
     if(requested!=s->id){
         if(s->secondary.clip&&s->remaining>0&&SupportedMovement(s->id)&&SupportedMovement(requested)&&ValidDestination(s,requested)){
             frozen=Capture(g_snapshot.frozen,frozen?g_snapshot.frozen.Source():s->primary,
@@ -254,7 +294,7 @@ void UpdateRootImpl(int32_t* output,State* s,uintptr_t actor){
 // Track logical state contributions alongside the synthetic pose; the native
 // transition initializer still sets the timer and increment before root motion.
 void __cdecl UpdateRoot(int32_t* output,State* s,uintptr_t actor){
-    if(!g_adaptive||!g_enabled||actor!=Read<uintptr_t>(kLocalPlayer)){
+    if((!g_adaptive&&!g_preserveTaps)||!g_enabled||actor!=Read<uintptr_t>(kLocalPlayer)){
         UpdateRootImpl(output,s,actor);return;
     }
     if(!LocalOnFoot(actor,s)){
@@ -268,13 +308,23 @@ void __cdecl UpdateRoot(int32_t* output,State* s,uintptr_t actor){
             p.source=g_influence.source;p.before=MixStates(p.source,s->id,s->weight);p.known=true;
         }
     }
+    const auto previousId=s->id;
+    const auto requested=Read<uint32_t>(actor+0x164);
+    p.nativeTap=PreserveTap(g_preserveTaps,p,
+        g_influence.requiresSnapshot||g_snapshot.Matches(actor,s),previousId,requested);
     auto* prior=g_pending;g_pending=&p;
     UpdateRootImpl(output,s,actor);
     g_pending=prior;
+    // With adaptive disabled there is no initializer hook. The root routine
+    // itself commits the new ID; track that transition for tap detection.
+    if(!g_adaptive&&LocalOnFoot(actor,s)&&previousId!=requested&&s->id==requested){
+        p.started=true;p.target=requested;
+    }
     if(!LocalOnFoot(actor,s)||s->id>=256||!s->secondary.clip||s->remaining<=0)g_influence.valid=false;
     else if(p.started){
-        if(p.known&&p.target==s->id&&(!p.hadBlend||p.captured))
-            g_influence.Remember(actor,s,p.before,p.captured);
+        StateWeights source{};
+        if(p.target==s->id&&TransitionSource(p,source))
+            g_influence.Remember(actor,s,source,p.captured);
         else g_influence.valid=false;
     }else if(p.known&&p.hadBlend)
         g_influence.Remember(actor,s,p.source,g_snapshot.valid);
@@ -303,7 +353,7 @@ std::array<unsigned char,5> Call(uintptr_t site,uintptr_t target){
     std::memcpy(b.data()+1,&rel,4);return b;
 }
 } // namespace
-bool Install(bool enabled,bool adaptive){
+bool Install(bool enabled,bool adaptive,bool preserveTaps){
     if(!enabled)return false;
     if(g_enabled)return true;
     if(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=0x400000)return false;
@@ -328,7 +378,7 @@ bool Install(bool enabled,bool adaptive){
             Write(kPaletteCall,paletteOld.data(),5);Write(kRootCall,rootOld.data(),5);return false;
         }
     }
-    g_adaptive=adaptive;g_enabled=true;return true;
+    g_adaptive=adaptive;g_preserveTaps=preserveTaps;g_enabled=true;return true;
 }
 } // namespace animation_blend_fix
 

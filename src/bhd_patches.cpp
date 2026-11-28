@@ -51,6 +51,7 @@ struct PatchConfig {
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
     bool adaptiveBlendDuration = true;
+    bool preserveNativeMovementTaps = true;
     bool remotePlayerInterpolation = true;
     bool remotePlayerAnimationInterpolation = true;
     bool borderlessFullscreen = true;
@@ -293,6 +294,7 @@ PatchConfig LoadPatchConfig() {
         iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
     config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
+    config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
     config.remotePlayerInterpolation =
         BoolFromIni(iniPath, L"RemotePlayerInterpolation", config.remotePlayerInterpolation);
     config.remotePlayerAnimationInterpolation = BoolFromIni(
@@ -315,7 +317,7 @@ void ApplyBhdPatches() {
     if (imageBase != kImageBase) {
         return;
     }
-    animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration);
+    animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,
                                          config.remotePlayerAnimationInterpolation);
