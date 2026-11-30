@@ -19,6 +19,7 @@
 #include "high_frequency_viewmodel.h"
 #include "remote_player_interpolation.h"
 #include "animation_blend_fix.h"
+#include "audio_volume_fix.h"
 #include "allow_high_resolution_fonts.h"
 #include "hud_layout.h"
 
@@ -50,6 +51,7 @@ struct PatchConfig {
     bool highFrequencyCameraPositionExtrapolation = true;
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
+    bool audioVolumeFix = true;
     bool adaptiveBlendDuration = true;
     bool preserveNativeMovementTaps = true;
     bool remotePlayerInterpolation = true;
@@ -293,6 +295,7 @@ PatchConfig LoadPatchConfig() {
     config.highFrequencyViewmodel = BoolFromIni(
         iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
     config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
+    config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
     config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
     config.remotePlayerInterpolation =
@@ -317,6 +320,7 @@ void ApplyBhdPatches() {
     if (imageBase != kImageBase) {
         return;
     }
+    audio_volume_fix::Install(config.audioVolumeFix);
     animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,

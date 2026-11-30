@@ -60,6 +60,7 @@ that patch the same game code still require compatibility testing. Only one
 | `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual position lag. |
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or both `HighFrequencyCamera=1` and `RawMouseInput=1`. |
+| `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
 | `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
 | `PreserveNativeMovementTaps` | `1` | Preserves native movement and blend duration for isolated and consecutive taps from native idle to locomotion and back to idle of the same stance. Requires `SmoothAnimationBlendInterruptions=1`. |

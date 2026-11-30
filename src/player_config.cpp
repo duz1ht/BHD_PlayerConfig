@@ -28,7 +28,7 @@ struct Setting {
     bool recommended;
 };
 
-constexpr std::array<Setting, 19> kSettings{{
+constexpr std::array<Setting, 20> kSettings{{
     {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
     {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
     {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
@@ -44,6 +44,7 @@ constexpr std::array<Setting, 19> kSettings{{
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
     {L"RemotePlayerInterpolation", L"Remote player interpolation (experimental)", L"Smooths the on-foot movement of remote players in multiplayer.", true, false},
     {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation (experimental)", L"Smooths the poses of remote players on foot between game updates.", true, false},
+    {L"AudioVolumeFix", L"Audio volume fix (experimental)", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, false},
     {L"SmoothAnimationBlendInterruptions", L"Smooth animation blend interruptions (experimental)", L"Starts interrupted movement blends from the current pose and displacement.", true, false},
     {L"AdaptiveBlendDuration", L"Adaptive blend duration (experimental)", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, false},
     {L"PreserveNativeMovementTaps", L"Preserve native movement taps", L"Preserves original movement for isolated and consecutive taps from idle.", true, false},
@@ -56,13 +57,14 @@ struct SettingCategory {
     size_t settingCount;
 };
 
-constexpr std::array<SettingCategory, 6> kCategories{{
+constexpr std::array<SettingCategory, 7> kCategories{{
     {L"Display", 0, 4},
     {L"Mouse && Cursor", 4, 5},
     {L"Camera && Viewmodel", 9, 4},
     {L"Multiplayer", 13, 2},
-    {L"Movement", 15, 3},
-    {L"Fonts", 18, 1},
+    {L"Audio", 15, 1},
+    {L"Movement", 16, 3},
+    {L"Fonts", 19, 1},
 }};
 
 constexpr int kCategoryTopPadding = 26;
