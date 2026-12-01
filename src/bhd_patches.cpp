@@ -20,6 +20,7 @@
 #include "remote_player_interpolation.h"
 #include "animation_blend_fix.h"
 #include "audio_volume_fix.h"
+#include "radar_psp_labels.h"
 #include "allow_high_resolution_fonts.h"
 #include "hud_layout.h"
 
@@ -52,6 +53,7 @@ struct PatchConfig {
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
     bool audioVolumeFix = true;
+    bool radarPSPLabels = true;
     bool adaptiveBlendDuration = true;
     bool preserveNativeMovementTaps = true;
     bool remotePlayerInterpolation = true;
@@ -295,6 +297,7 @@ PatchConfig LoadPatchConfig() {
     config.highFrequencyViewmodel = BoolFromIni(
         iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
     config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
+    config.radarPSPLabels = BoolFromIni(iniPath, L"RadarPSPLabels", config.radarPSPLabels);
     config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
     config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
@@ -328,6 +331,7 @@ void ApplyBhdPatches() {
     mousescale_fix::Install(config.mousescaleFix);
     allow_high_resolution_fonts::Install(config.allowHighResolutionFonts);
     hud_layout::Install(config.hudLayoutMode);
+    radar_psp_labels::Install(config.radarPSPLabels);
     const bool borderlessInitialized =
         borderless_fullscreen::Initialize(config.borderlessFullscreen,
                                           config.forceDesktopResolution);

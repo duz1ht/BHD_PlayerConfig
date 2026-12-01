@@ -9,7 +9,7 @@ add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window
     src/camera_position.cpp src/camera_position_math.cpp
     src/high_frequency_viewmodel.cpp src/high_frequency_viewmodel_math.cpp
     src/remote_player_interpolation.cpp
-    src/animation_blend_fix.cpp src/audio_volume_fix.cpp
+    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/radar_psp_labels.cpp
     src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp
     src/hud_layout.cpp src/hud_layout_math.cpp src/hud_overlays.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
@@ -53,6 +53,9 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(radar_psp_labels_test tests/radar_psp_labels_test.cpp)
+    target_compile_features(radar_psp_labels_test PRIVATE cxx_std_17)
+    add_test(NAME radar_psp_labels COMMAND radar_psp_labels_test)
     add_executable(audio_volume_fix_test tests/audio_volume_fix_test.cpp)
     target_compile_features(audio_volume_fix_test PRIVATE cxx_std_17)
     add_test(NAME audio_volume_fix COMMAND audio_volume_fix_test)
