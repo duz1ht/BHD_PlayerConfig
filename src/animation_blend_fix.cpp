@@ -62,7 +62,7 @@ bool LocalOnFoot(uintptr_t actor,State* state) {
         !Readable(actor,kActorSize)) return false;
     return state && Read<uintptr_t>(actor+0x27c)==reinterpret_cast<uintptr_t>(state) &&
         Read<int16_t>(actor+0xe2)>0 && Read<uintptr_t>(actor+0x130)==0 &&
-        Read<uintptr_t>(actor+0x13c)==0 && Readable(reinterpret_cast<uintptr_t>(state),sizeof(State));
+        Readable(reinterpret_cast<uintptr_t>(state),sizeof(State));
 }
 bool ValidTrack(const Track& t) {
     if (!Readable(t.clip,0x44)||!std::isfinite(t.phase)||t.phase<0||t.phase>=1) return false;
