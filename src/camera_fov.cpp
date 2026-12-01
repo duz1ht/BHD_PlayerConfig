@@ -14,6 +14,7 @@
 #endif
 
 #include "high_frequency_camera.h"
+#include "high_frequency_viewmodel.h"
 #include "camera_position.h"
 #include "raw_input.h"
 #include "mouse_scaling_fix.h"
@@ -89,6 +90,9 @@ void __cdecl HookBuildCamera(void *destinationCamera, void *sourceCamera) {
     alignas(16) unsigned char privateCamera[0x40] = {};
     const bool mainRendererCamera = caller == g_moduleBase + kMainRendererReturnRva;
     void* effectiveCamera = sourceCamera;
+    if (mainRendererCamera) {
+        high_frequency_viewmodel::ObserveNativeScopeState();
+    }
     if (mainRendererCamera && sourceCamera != nullptr) {
         std::memcpy(privateCamera, sourceCamera, sizeof(privateCamera));
         effectiveCamera = privateCamera;

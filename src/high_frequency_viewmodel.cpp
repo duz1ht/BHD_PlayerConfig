@@ -22,6 +22,9 @@ namespace {
 constexpr uintptr_t kRenderModelRva = 0x000FFB20;
 constexpr uintptr_t kRenderAlternateModelRva = 0x000FFBA0;
 constexpr uintptr_t kBuildPoseMatrixRva = 0x0015DB60;
+constexpr uintptr_t kHasScopedViewRva = 0x0012CE00;
+constexpr uintptr_t kHasZoomScaleRva = 0x00088D90;
+constexpr uintptr_t kHasSpecialScopedViewRva = 0x00088DC0;
 constexpr size_t kRenderModelHookLength = 5;
 constexpr size_t kRenderAlternateHookLength = 8;
 constexpr int kMaxViewmodelBones = 49;
@@ -58,6 +61,15 @@ bool g_enabled = false;
 bool g_installed = false;
 LARGE_INTEGER g_clockFrequency = {};
 PaletteHistory g_history[kHistorySlots] = {};
+bool g_scopeOpen = false;
+
+void ObserveScopeState(bool open) {
+    if (open == g_scopeOpen) return;
+    g_scopeOpen = open;
+    // Discard both samples for every model, even if the scope opens and
+    // closes within a single simulation serial. A new sample seeds both.
+    for (auto& slot : g_history) slot.ready = false;
+}
 
 bool IsPrimaryViewmodelCaller(uintptr_t caller) {
     const uintptr_t rva = caller - g_moduleBase;
@@ -193,7 +205,7 @@ bool GetCurrentCameraMatrices(float simulationCamera[16],
 }
 
 bool BuildPrivatePalette(void* model, const float* source, float* output) {
-    if (model == nullptr || source == nullptr || output == nullptr) return false;
+    if (g_scopeOpen || model == nullptr || source == nullptr || output == nullptr) return false;
     const int boneCount = *reinterpret_cast<const int*>(
         static_cast<const unsigned char*>(model) + 0x10);
     if (boneCount <= 0 || boneCount > kMaxViewmodelBones) return false;
@@ -241,6 +253,8 @@ bool BuildPrivatePalette(void* model, const float* source, float* output) {
 }
 
 void DispatchViewmodel(RenderModelFn original, void* model, const float* palette) {
+    // Also refresh at an actual draw, including alternate native render paths.
+    ObserveNativeScopeState();
     float privatePalette[kMaxViewmodelBones * 16] = {};
     if (g_enabled && BuildPrivatePalette(model, palette, privatePalette)) {
         original(model, privatePalette);
@@ -274,8 +288,21 @@ void __cdecl HookRenderAlternate(void* model, const float* palette) {
 }
 }  // namespace
 
+void ObserveNativeScopeState() {
+    if (!g_enabled || !g_installed) return;
+    using QueryFn = int(__cdecl*)();
+    const auto hasScopedView = reinterpret_cast<QueryFn>(g_moduleBase + kHasScopedViewRva);
+    const auto hasZoomScale = reinterpret_cast<QueryFn>(g_moduleBase + kHasZoomScaleRva);
+    const auto hasSpecialScopedView = reinterpret_cast<QueryFn>(g_moduleBase + kHasSpecialScopedViewRva);
+    // Match the native main-renderer scope predicate. The native scope flag
+    // changes only after entry completes and at the start of exit.
+    ObserveScopeState(hasScopedView() != 0 &&
+                      (hasZoomScale() != 0 || hasSpecialScopedView() != 0));
+}
+
 bool Install(bool enabled) {
     g_enabled = enabled;
+    ObserveScopeState(false);
     if (!enabled) {
         return true;
     }

@@ -90,4 +90,42 @@ int main() {
     rawClockAvailable = true;
     DispatchViewmodel(Render, model, palette);
     CheckThat(usedNativePalette && renderedX == 30);
+
+    // Scope transitions must reset all cached models independently of draw
+    // calls and serial changes, but must never suppress a native draw.
+    positionClockAvailable = true;
+    palette[12] = 40;
+    DispatchViewmodel(Render, model, palette);
+    CheckThat(!usedNativePalette && renderedX == 40);
+    int32_t otherModel[5] = {0, 0, 0, 0, 1};
+    palette[12] = 50;
+    DispatchViewmodel(Render, otherModel, palette);
+    CheckThat(!usedNativePalette && renderedX == 50);
+    CheckThat(FindHistory(model)->ready && FindHistory(otherModel)->ready);
+
+    ObserveScopeState(true);
+    CheckThat(!FindHistory(model)->ready && !FindHistory(otherModel)->ready);
+    palette[12] = 60;
+    DispatchViewmodel(Render, model, palette);
+    CheckThat(usedNativePalette && renderedX == 60 && !FindHistory(model)->ready);
+
+    ObserveScopeState(false);
+    palette[12] = 70;
+    DispatchViewmodel(Render, model, palette);
+    CheckThat(!usedNativePalette && renderedX == 70);
+    palette[12] = 80;
+    DispatchViewmodel(Render, otherModel, palette);
+    CheckThat(!usedNativePalette && renderedX == 80);
+
+    // Repeated observation of a closed scope must not invalidate a normal
+    // interpolation history (including entry/exit while the weapon is visible).
+    ObserveScopeState(false);
+    CheckThat(FindHistory(model)->ready && FindHistory(otherModel)->ready);
+
+    // Open and close with no draw at all while scoped, in the same tick.
+    ObserveScopeState(true);
+    ObserveScopeState(false);
+    palette[12] = 90;
+    DispatchViewmodel(Render, model, palette);
+    CheckThat(!usedNativePalette && renderedX == 90);
 }
