@@ -61,6 +61,8 @@ that patch the same game code still require compatibility testing. Only one
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or both `HighFrequencyCamera=1` and `RawMouseInput=1`. |
 | `RadarPSPLabels` | `1` | Shows the Tactical Map letters centered on visible PSP icons in the rotating radar, without changing icon visibility or the Tactical Map. |
+| `RadarPSPLabelsExtended` | `1` | Draws PSP letters above the compass ring. Letters crossing the radar boundary and distant PSP bearings appear at 70% opacity; distant labels are placed on the circumference. Requires `RadarPSPLabels=1`. |
+| `RadarViewportFix` | `1` | Keeps the main viewport during radar rendering and clips radar geometry in software, eliminating the rectangular border seen with driver FXAA. Preserves the native circular mask and clips the indexed medic cross as well. |
 | `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
 | `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |

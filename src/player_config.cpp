@@ -28,7 +28,7 @@ struct Setting {
     bool recommended;
 };
 
-constexpr std::array<Setting, 21> kSettings{{
+constexpr std::array<Setting, 23> kSettings{{
     {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
     {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
     {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
@@ -49,6 +49,8 @@ constexpr std::array<Setting, 21> kSettings{{
     {L"AdaptiveBlendDuration", L"Adaptive blend duration (experimental)", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, false},
     {L"PreserveNativeMovementTaps", L"Preserve native movement taps", L"Preserves original movement for isolated and consecutive taps from idle.", true, false},
     {L"RadarPSPLabels", L"Radar PSP labels (experimental)", L"Displays the Tactical Map letters on visible PSP icons in the radar.", true, false},
+    {L"RadarPSPLabelsExtended", L"Extended radar PSP labels (experimental)", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", true, false},
+    {L"RadarViewportFix", L"Radar viewport fix (experimental)", L"Removes the radar viewport border with driver FXAA while retaining the original circular radar clipping.", true, false},
     {L"AllowHighResolutionFonts", L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true, true},
 }};
 
@@ -65,8 +67,8 @@ constexpr std::array<SettingCategory, 8> kCategories{{
     {L"Multiplayer", 13, 2},
     {L"Audio", 15, 1},
     {L"Movement", 16, 3},
-    {L"HUD", 19, 1},
-    {L"Fonts", 20, 1},
+    {L"HUD", 19, 3},
+    {L"Fonts", 22, 1},
 }};
 
 constexpr int kCategoryTopPadding = 26;

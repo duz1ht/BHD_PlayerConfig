@@ -11,6 +11,8 @@ constexpr uintptr_t kRadarObjects=0x005099F9;
 constexpr uintptr_t kSpawnObject=0x0051E009;
 constexpr uintptr_t kIconQuad=0x00507466;
 constexpr uintptr_t kRestoreClip=0x00509F1E;
+constexpr uintptr_t kAfterCompass=0x005026B0;
+bool extendedLabels=false;
 constexpr uintptr_t kList=0x00D068F8;
 constexpr uintptr_t kEntityBase=0x00715900;
 constexpr uintptr_t kLocalPlayer=0x0096C290;
@@ -21,7 +23,7 @@ constexpr unsigned kEntitySize=0x29c;
 template<class T> T Read(uintptr_t address) { return *reinterpret_cast<const T*>(address); }
 template<class T> T Fn(uintptr_t address) { return reinterpret_cast<T>(address); }
 
-struct Label { uintptr_t entity; uint8_t letter; bool drawn; Point center; };
+struct Label { uintptr_t entity; uint8_t letter; bool drawn; Point center; bool projected; Point projectedCenter; };
 struct State {
     Label labels[kEntries];
     unsigned count;
@@ -40,6 +42,19 @@ using TextFn=void(__cdecl*)(uintptr_t,int,int,const char*,uint32_t,uint32_t);
 using WidthFn=int(__cdecl*)(const char*,uintptr_t);
 using HeightFn=int(__cdecl*)(int,uintptr_t);
 using SteadyFn=int(__cdecl*)();
+using MatrixFn=void(__cdecl*)(void*,const void*);
+using TransformFn=void(__cdecl*)(const void*,const void*,void*);
+using CompassFn=void(__cdecl*)(int,int,int,int);
+
+Point ProjectIconCenter(uintptr_t entity) {
+    // Match the native icon routine's position, including its local offset.
+    int matrix[16]{},world[3]{};
+    float screen[3]{};
+    Fn<MatrixFn>(0x0055EEE0)(matrix,reinterpret_cast<const void*>(entity+8));
+    Fn<TransformFn>(0x00560160)(matrix,reinterpret_cast<const void*>(entity+0x268),world);
+    Fn<ProjectFn>(0x00540E70)(screen,world);
+    return {screen[0],screen[1]};
+}
 
 void __cdecl RadarObjects(int left,int top,int right,int bottom,uint32_t angle,uint32_t alpha) {
     s.count=0;
@@ -54,7 +69,7 @@ void __cdecl RadarObjects(int left,int top,int right,int bottom,uint32_t angle,u
             const auto entity=base+uintptr_t(id)*kEntitySize;
             const auto def=Read<uintptr_t>(entity+0x24);
             if (!def || !(Read<uint32_t>(def+0x34)&0x40000)) continue;
-            s.labels[s.count++]={entity,letter++,false,{}};
+            s.labels[s.count++]={entity,letter++,false,{},false,{}};
         }
     }
     s.capturing=true;
@@ -69,7 +84,15 @@ void __cdecl SpawnObject(uintptr_t entity,int left,int top,int right,int bottom,
     if (s.capturing) {
         s.current=-1;
         for (unsigned i=0;i<s.count;++i) {
-            if (s.labels[i].entity==entity) { s.current=int(i); break; }
+            if (s.labels[i].entity==entity) {
+                s.current=int(i);
+                if (extendedLabels) {
+                    auto& label=s.labels[i];
+                    label.projectedCenter=ProjectIconCenter(entity);
+                    label.projected=std::isfinite(label.projectedCenter.x)&&std::isfinite(label.projectedCenter.y);
+                }
+                break;
+            }
         }
     }
     Fn<DrawObjectFn>(0x00506F00)(entity,left,top,right,bottom,angle,alpha,color,icon);
@@ -101,9 +124,9 @@ void __cdecl BuildingIcon(uintptr_t entity,int left,int top,int right,int bottom
     }
 }
 
-void __cdecl RestoreClip(const void* rect) {
-    // The native radar has flushed its icon batches at this point. Draw using
-    // its current viewport/clip and the same text routine as the Tactical Map.
+void DrawLabels(bool extended) {
+    // Extended labels are drawn after the radar restores its main viewport
+    // and after the compass ring; normal labels retain the original draw path.
     const auto player=Read<uintptr_t>(kLocalPlayer);
     if (s.count && player && Read<uintptr_t>(kFont)) {
         const auto team=Read<uint8_t>(player+0xf6);
@@ -111,20 +134,41 @@ void __cdecl RestoreClip(const void* rect) {
         const bool steady=Fn<SteadyFn>(0x004257B0)()!=0;
         for (unsigned i=0;i<s.count;++i) {
             const auto& label=s.labels[i];
-            if (!label.drawn || !label.letter || !std::isfinite(label.center.x) ||
-                !std::isfinite(label.center.y)) continue;
+            if (!label.letter || (!label.drawn && (!extended || !label.projected))) continue;
+            Point center=label.drawn?label.center:label.projectedCenter;
+            if (!std::isfinite(center.x)||!std::isfinite(center.y)) continue;
             const char text[2]={static_cast<char>(label.letter),0};
             const int w=Fn<WidthFn>(0x004F7080)(text,kFont);
             const int h=Fn<HeightFn>(0x004F70B0)(label.letter,kFont);
             if (w<=0 || h<=0 || w>256 || h>256) continue;
-            const float x=label.center.x-w*0.5f, y=label.center.y-h*0.5f;
-            if (!Fits(s.bounds,{x-1,y-1,x+w+1,y+h+1})) continue;
-            const auto color=LabelColor(Read<uint8_t>(label.entity+0xf6),team,phase,steady);
-            Fn<TextFn>(0x004F6DC0)(kFont,int(x),int(y),text,color,1);
+            const float x0=center.x-w*0.5f,y0=center.y-h*0.5f;
+            const bool fullyInside=Fits(s.bounds,{x0-1,y0-1,x0+w+1,y0+h+1});
+            if (!extended && !fullyInside) continue;
+            // Do not resurrect an icon suppressed within the native radar.
+            if (extended && !label.drawn && fullyInside) continue;
+            if (extended) center=LimitToCircle(s.bounds,center);
+            const float x=center.x-w*0.5f,y=center.y-h*0.5f;
+            auto color=LabelColor(Read<uint8_t>(label.entity+0xf6),team,phase,steady);
+            if (extended) {
+                color=ExtendedColor(color,fullyInside);
+                // Native alpha-preserving counterpart of 004F6DC0.
+                Fn<TextFn>(0x004F6E40)(kFont,int(x),int(y),text,color,1);
+            } else {
+                Fn<TextFn>(0x004F6DC0)(kFont,int(x),int(y),text,color,1);
+            }
         }
     }
     s.count=0;
+}
+
+void __cdecl RestoreClip(const void* rect) {
+    if (!extendedLabels) DrawLabels(false);
     Fn<ClipFn>(0x005B6E30)(rect);
+}
+
+void __cdecl AfterCompass(int left,int top,int right,int bottom) {
+    Fn<CompassFn>(0x005091E0)(left,top,right,bottom);
+    DrawLabels(true);
 }
 
 struct Patch {
@@ -134,7 +178,7 @@ struct Patch {
 };
 }
 
-bool Install(bool enabled) {
+bool Install(bool enabled, bool extended) {
     if (!enabled) return true;
     if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=kBase) return false;
     const Patch patches[]={
@@ -144,19 +188,23 @@ bool Install(bool enabled) {
         {0x00507106,{0xe8,0xc5,0xf6,0xff,0xff},reinterpret_cast<uintptr_t>(&BuildingIcon)},
         {kSpawnObject,{0xe8,0xf2,0x8e,0xfe,0xff},reinterpret_cast<uintptr_t>(&SpawnObject)},
         {kIconQuad,{0xe8,0x45,0x5a,0x0a,0x00},reinterpret_cast<uintptr_t>(&IconQuad)},
-        {kRestoreClip,{0xe8,0x0d,0xcf,0x0a,0x00},reinterpret_cast<uintptr_t>(&RestoreClip)}
+        {kRestoreClip,{0xe8,0x0d,0xcf,0x0a,0x00},reinterpret_cast<uintptr_t>(&RestoreClip)},
+        {kAfterCompass,{0xe8,0x2b,0x6b,0x00,0x00},reinterpret_cast<uintptr_t>(&AfterCompass)}
     };
     // Verify all sites before modifying any; acquire all protections first.
-    for (const auto& p:patches)
-        if (std::memcmp(reinterpret_cast<const void*>(p.site),p.expected,5)) return false;
-    constexpr unsigned count=sizeof(patches)/sizeof(patches[0]);
-    DWORD old[count]{};
+    constexpr unsigned capacity=sizeof(patches)/sizeof(patches[0]);
+    const unsigned count=extended?capacity:capacity-1;
+    for (unsigned i=0;i<count;++i)
+        if (std::memcmp(reinterpret_cast<const void*>(patches[i].site),patches[i].expected,5)) return false;
+    DWORD old[capacity]{};
     unsigned ready=0;
     for (;ready<count;++ready) {
         if (!VirtualProtect(reinterpret_cast<void*>(patches[ready].site),5,PAGE_EXECUTE_READWRITE,&old[ready])) break;
     }
     if (ready==count) {
-        for (const auto& p:patches) {
+        extendedLabels=extended;
+        for (unsigned i=0;i<count;++i) {
+            const auto& p=patches[i];
             unsigned char bytes[5]={0xe8};
             const uint32_t offset=uint32_t(p.replacement-(p.site+5));
             std::memcpy(bytes+1,&offset,4);

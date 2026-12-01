@@ -4,7 +4,7 @@
 #include <initializer_list>
 
 namespace radar_psp_labels {
-bool Install(bool enabled);
+bool Install(bool enabled, bool extended=false);
 
 struct Bounds { float left, top, right, bottom; };
 struct Point { float x, y; };
@@ -26,6 +26,23 @@ inline bool Fits(const Bounds& b, const Bounds& glyph) {
         }
     }
     return true;
+}
+// Keep distant indicators on the circumference, preserving their bearing.
+inline Point LimitToCircle(const Bounds& b, Point p) {
+    const float cx=(b.left+b.right)*0.5f, cy=(b.top+b.bottom)*0.5f;
+    const float rx=(b.right-b.left)*0.5f, ry=(b.bottom-b.top)*0.5f;
+    const float radius=rx<ry?rx:ry;
+    if (!(radius>0)) return {cx,cy};
+    const float dx=p.x-cx,dy=p.y-cy;
+    const float distance=std::hypot(dx,dy);
+    if (distance>radius) {
+        const float scale=radius/distance;
+        return {cx+dx*scale,cy+dy*scale};
+    }
+    return p;
+}
+inline uint32_t ExtendedColor(uint32_t color,bool fullyInside) {
+    return (color&0x00ffffffu)|(fullyInside?0xff000000u:0xb3000000u);
 }
 inline uint32_t LabelColor(uint8_t team, uint8_t localTeam, unsigned phase, bool steady) {
     uint32_t color=team==1?0xff6060ffu:team==2?0xffff6060u:0xff60ff60u;
