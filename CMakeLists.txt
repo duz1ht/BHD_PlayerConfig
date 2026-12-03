@@ -9,7 +9,7 @@ add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window
     src/camera_position.cpp src/camera_position_math.cpp
     src/high_frequency_viewmodel.cpp src/high_frequency_viewmodel_math.cpp
     src/remote_player_interpolation.cpp
-    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/radar_psp_labels.cpp src/radar_viewport_fix.cpp
+    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/radar_psp_labels.cpp src/radar_viewport_fix.cpp
     src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp
     src/hud_layout.cpp src/hud_layout_math.cpp src/hud_overlays.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
@@ -53,6 +53,9 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(particle_vertex_write_fix_test tests/particle_vertex_write_fix_test.cpp)
+    target_compile_features(particle_vertex_write_fix_test PRIVATE cxx_std_17)
+    add_test(NAME particle_vertex_write_fix COMMAND particle_vertex_write_fix_test)
     add_executable(radar_viewport_fix_test tests/radar_viewport_fix_test.cpp)
     target_compile_features(radar_viewport_fix_test PRIVATE cxx_std_17)
     add_test(NAME radar_viewport_fix COMMAND radar_viewport_fix_test)

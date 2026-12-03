@@ -28,7 +28,7 @@ struct Setting {
     bool recommended;
 };
 
-constexpr std::array<Setting, 23> kSettings{{
+constexpr std::array<Setting, 24> kSettings{{
     {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
     {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
     {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
@@ -52,6 +52,7 @@ constexpr std::array<Setting, 23> kSettings{{
     {L"RadarPSPLabelsExtended", L"Extended radar PSP labels (experimental)", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", true, false},
     {L"RadarViewportFix", L"Radar viewport fix (experimental)", L"Removes the radar viewport border with driver FXAA while retaining the original circular radar clipping.", true, false},
     {L"AllowHighResolutionFonts", L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true, true},
+    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix (experimental)", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", false, false},
 }};
 
 struct SettingCategory {
@@ -60,7 +61,7 @@ struct SettingCategory {
     size_t settingCount;
 };
 
-constexpr std::array<SettingCategory, 8> kCategories{{
+constexpr std::array<SettingCategory, 9> kCategories{{
     {L"Display", 0, 4},
     {L"Mouse && Cursor", 4, 5},
     {L"Camera && Viewmodel", 9, 4},
@@ -69,6 +70,7 @@ constexpr std::array<SettingCategory, 8> kCategories{{
     {L"Movement", 16, 3},
     {L"HUD", 19, 3},
     {L"Fonts", 22, 1},
+    {L"Graphics && Performance", 23, 1},
 }};
 
 constexpr int kCategoryTopPadding = 26;

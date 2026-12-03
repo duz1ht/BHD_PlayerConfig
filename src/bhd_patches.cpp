@@ -20,6 +20,7 @@
 #include "remote_player_interpolation.h"
 #include "animation_blend_fix.h"
 #include "audio_volume_fix.h"
+#include "particle_vertex_write_fix.h"
 #include "radar_psp_labels.h"
 #include "radar_viewport_fix.h"
 #include "allow_high_resolution_fonts.h"
@@ -54,6 +55,7 @@ struct PatchConfig {
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
     bool audioVolumeFix = true;
+    bool particleVertexWriteOnlyFix = false;
     bool radarPSPLabels = true;
     bool radarPSPLabelsExtended = true;
     bool radarViewportFix = true;
@@ -304,6 +306,7 @@ PatchConfig LoadPatchConfig() {
     config.radarPSPLabelsExtended = BoolFromIni(iniPath, L"RadarPSPLabelsExtended", config.radarPSPLabelsExtended);
     config.radarViewportFix = BoolFromIni(iniPath, L"RadarViewportFix", config.radarViewportFix);
     config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
+    config.particleVertexWriteOnlyFix = BoolFromIni(iniPath, L"ParticleVertexWriteOnlyFix", config.particleVertexWriteOnlyFix);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
     config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
     config.remotePlayerInterpolation =
@@ -329,6 +332,7 @@ void ApplyBhdPatches() {
         return;
     }
     audio_volume_fix::Install(config.audioVolumeFix);
+    particle_vertex_write_fix::Install(config.particleVertexWriteOnlyFix);
     animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,

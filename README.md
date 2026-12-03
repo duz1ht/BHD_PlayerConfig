@@ -63,6 +63,7 @@ that patch the same game code still require compatibility testing. Only one
 | `RadarPSPLabels` | `1` | Shows the Tactical Map letters centered on visible PSP icons in the rotating radar, without changing icon visibility or the Tactical Map. |
 | `RadarPSPLabelsExtended` | `1` | Draws PSP letters above the compass ring. Letters crossing the radar boundary and distant PSP bearings appear at 70% opacity; distant labels are placed on the circumference. Requires `RadarPSPLabels=1`. |
 | `RadarViewportFix` | `1` | Keeps the main viewport during radar rendering and clips radar geometry in software, eliminating the rectangular border seen with driver FXAA. Preserves the native circular mask and clips the indexed medic cross as well. |
+| `ParticleVertexWriteOnlyFix` | `0` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
 | `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
@@ -200,6 +201,19 @@ An executable with different startup call sites needs explicit compatibility
 support before these patches can initialize. No executable modification is
 required for the supported version, which imports `WINMM.dll` directly.
 
+
+### Particle vertex buffer write-only fix (experimental)
+
+Set `ParticleVertexWriteOnlyFix=1` in `[PatchGroups]` or use Graphics & Performance.
+The native particle renderers (0x00554960, 0x0055AAD0 and 0x0055B3C0) transform
+each quad corner into a write-only dynamic vertex buffer and then read its
+coordinates for translation. The patch redirects the four transform calls in
+each path to a stack scratch vector and writes the final positions once,
+retaining the original transform dispatch, x87 addition and path-specific
+register reloads. It does not change particle density, ordering, materials, UVs,
+colors, indices, or simulation. All three code signatures are checked before
+any patch is installed. Default: off. The first path showed a measurable FPS
+benefit in a user benchmark; the two additional paths require runtime validation.
 
 ### Smooth animation blend interruptions (experimental)
 
