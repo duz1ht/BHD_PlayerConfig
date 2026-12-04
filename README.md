@@ -56,6 +56,7 @@ that patch the same game code still require compatibility testing. Only one
 | `HUDLayoutMode` | `1` | Applies to the HUD and in-game menus/windows (Armory, G briefing/objectives, F1 shortcuts, K players/kill list). `0`: original scaling; `1`: original scaling with native-size crosshair; `2`: centered 4:3 HUD and windows; `3`: widescreen-anchored HUD groups with centered 4:3 windows. The compact player/team counter stays anchored to the right edge in modes 2/3. Modes 1-3 keep the crosshair at its native pixel size. |
 | `AllowHighResolutionFonts` | `1` | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
 | `RawMouseInput` | `1` | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
+| `HighFrequencyMenuCursor` | `1` | Updates the front-end menu cursor before each rendered frame. With RawMouseInput enabled and active, consumes isolated raw deltas at one client pixel per count; otherwise samples the Windows cursor. Native button handling and menu tick/animation frequency are retained. Best used with UnlockMenusFPS=1. Experimental; live focus/click validation pending. |
 | `HighFrequencyCamera` | `1` | Applies Raw Input movement that arrived after the latest game update to the local first-person presentation camera. Requires `RawMouseInput=1`. |
 | `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual position lag. |
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
@@ -63,7 +64,9 @@ that patch the same game code still require compatibility testing. Only one
 | `RadarPSPLabels` | `1` | Shows the Tactical Map letters centered on visible PSP icons in the rotating radar, without changing icon visibility or the Tactical Map. |
 | `RadarPSPLabelsExtended` | `1` | Draws PSP letters above the compass ring. Letters crossing the radar boundary and distant PSP bearings appear at 70% opacity; distant labels are placed on the circumference. Requires `RadarPSPLabels=1`. |
 | `RadarViewportFix` | `1` | Keeps the main viewport during radar rendering and clips radar geometry in software, eliminating the rectangular border seen with driver FXAA. Preserves the native circular mask and clips the indexed medic cross as well. |
+| `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
 | `ParticleVertexWriteOnlyFix` | `0` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
+| `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
 | `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
 | `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
@@ -201,6 +204,17 @@ An executable with different startup call sites needs explicit compatibility
 support before these patches can initialize. No executable modification is
 required for the supported version, which imports `WINMM.dll` directly.
 
+
+### Particle depth sort optimization (experimental)
+
+Set `ParticleDepthSortOptimization=1` in `[PatchGroups]` or use Graphics & Performance.
+The individual transparent-particle sort call at 0x005511F5 uses a specialized
+8-byte depth/group record and 2-byte index swap, with inline SSE comparisons.
+It preserves the native alternating-pivot partition and exact tie permutation;
+nonfinite and subnormal depth values fall back to the original x87 sorter.
+The separate effect-group sort remains native. Independent of the vertex
+write-only fix. Default: on. Differential tests against the original x86
+machine code passed; in-game FPS and visual validation remain pending.
 
 ### Particle vertex buffer write-only fix (experimental)
 

@@ -7,6 +7,7 @@
 #include "borderless_fullscreen.h"
 #include "borderless_gamma.h"
 #include "raw_input.h"
+#include "high_frequency_menu_cursor.h"
 #include "mouse_scaling_fix.h"
 
 namespace game_window {
@@ -52,6 +53,7 @@ bool TryResume() {
 }
 
 void HandleFocusLost() {
+    high_frequency_menu_cursor::Reset();
     if (g_settings.borderlessGamma) borderless_gamma::HandleFocusLost();
     mouse_scaling_fix::Reset();
     if (g_settings.rawMouseInput) raw_input::HandleFocusLost();
@@ -94,6 +96,7 @@ LRESULT CALLBACK SharedWndProc(HWND window, UINT message, WPARAM wParam, LPARAM 
         HandleInitialFocusRecovery(window);
         return 0;
     }
+    lParam = high_frequency_menu_cursor::RewriteMousePosition(window, message, lParam);
     const LRESULT result = CallWindowProcW(g_originalWndProc, window, message, wParam, lParam);
     switch (message) {
         case WM_ACTIVATEAPP:

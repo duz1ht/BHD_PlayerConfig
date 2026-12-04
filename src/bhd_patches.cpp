@@ -12,6 +12,7 @@
 #include "cursor_clip.h"
 #include "game_window.h"
 #include "raw_input.h"
+#include "high_frequency_menu_cursor.h"
 #include "mouse_scaling_fix.h"
 #include "mousescale_fix.h"
 #include "camera_fov.h"
@@ -21,6 +22,7 @@
 #include "animation_blend_fix.h"
 #include "audio_volume_fix.h"
 #include "particle_vertex_write_fix.h"
+#include "particle_depth_sort.h"
 #include "radar_psp_labels.h"
 #include "radar_viewport_fix.h"
 #include "allow_high_resolution_fonts.h"
@@ -45,6 +47,7 @@ struct PatchConfig {
     bool adaptiveScreenCenter = true;
     bool scaleCursorClipToResolution = true;
     bool rawMouseInput = true;
+    bool highFrequencyMenuCursor = true;
     bool restoreCursorClip = true;
     bool mouseScalingFix = true;
     bool mousescaleFix = true;
@@ -56,6 +59,8 @@ struct PatchConfig {
     bool smoothAnimationBlendInterruptions = true;
     bool audioVolumeFix = true;
     bool particleVertexWriteOnlyFix = false;
+    bool particleDepthSortOptimization = true;
+    bool unlockMenusFPS = true;
     bool radarPSPLabels = true;
     bool radarPSPLabelsExtended = true;
     bool radarViewportFix = true;
@@ -134,6 +139,20 @@ const Patch kClipCursorCodeCavePatch = {
     BYTE_SPAN(kClipCursorCodeCaveBytes),
     true,
 };
+
+// Native scheduler: bypass the limiter only while menus are initialized.
+// Leave the original multiplayer-host branch and its limiter intact.
+// Validate the entire native condition before modifying the menu branch.
+constexpr unsigned char kFpsConditionExpected[] = {
+    0xA1, 0x0C, 0x47, 0xA3, 0x00, 0x85, 0xC0, 0x75, 0x16,
+    0xA1, 0x90, 0x21, 0x9F, 0x00, 0x85, 0xC0, 0x74, 0x09,
+    0xA1, 0x88, 0x21, 0x9F, 0x00, 0x85, 0xC0, 0x75, 0x04,
+    0x33, 0xC0, 0xEB, 0x05, 0xB8, 0x01, 0x00, 0x00, 0x00,
+};
+constexpr uintptr_t kFpsConditionAddress = 0x004BEE39;
+constexpr size_t kMenuBranchOffset = 0x004BEE41 - kFpsConditionAddress;
+static_assert(sizeof(kFpsConditionExpected) == 0x004BEE5D - kFpsConditionAddress);
+static_assert(kFpsConditionExpected[kMenuBranchOffset] == 0x16);
 
 const Patch kClipCursorPatches[] = {
     {kPatchAddressInitializeInGameSystemsClipCursor, BYTE_SPAN(kInitialClipCursorExpected),
@@ -286,6 +305,7 @@ PatchConfig LoadPatchConfig() {
     config.scaleCursorClipToResolution = BoolFromIni(
         iniPath, L"ScaleCursorClipToResolution", config.scaleCursorClipToResolution);
     config.rawMouseInput = BoolFromIni(iniPath, L"RawMouseInput", config.rawMouseInput);
+    config.highFrequencyMenuCursor = BoolFromIni(iniPath, L"HighFrequencyMenuCursor", config.highFrequencyMenuCursor);
     config.restoreCursorClip =
         BoolFromIni(iniPath, L"RestoreCursorClip", config.restoreCursorClip);
     config.mouseScalingFix = BoolFromIni(iniPath, L"MouseScalingFix", config.mouseScalingFix);
@@ -307,6 +327,8 @@ PatchConfig LoadPatchConfig() {
     config.radarViewportFix = BoolFromIni(iniPath, L"RadarViewportFix", config.radarViewportFix);
     config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
     config.particleVertexWriteOnlyFix = BoolFromIni(iniPath, L"ParticleVertexWriteOnlyFix", config.particleVertexWriteOnlyFix);
+    config.particleDepthSortOptimization = BoolFromIni(iniPath, L"ParticleDepthSortOptimization", config.particleDepthSortOptimization);
+    config.unlockMenusFPS = BoolFromIni(iniPath, L"UnlockMenusFPS", config.unlockMenusFPS);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
     config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
     config.remotePlayerInterpolation =
@@ -331,8 +353,19 @@ void ApplyBhdPatches() {
     if (imageBase != kImageBase) {
         return;
     }
+    if (config.unlockMenusFPS) {
+        unsigned char replacement[sizeof(kFpsConditionExpected)];
+        std::memcpy(replacement, kFpsConditionExpected, sizeof(replacement));
+        // JNE to XOR EAX,EAX, even when host flags remain set in a menu.
+        replacement[kMenuBranchOffset] = 0x12;
+        const Patch patch = {
+            kFpsConditionAddress, BYTE_SPAN(kFpsConditionExpected), BYTE_SPAN(replacement), false,
+        };
+        ApplyPatch(patch);
+    }
     audio_volume_fix::Install(config.audioVolumeFix);
     particle_vertex_write_fix::Install(config.particleVertexWriteOnlyFix);
+    particle_depth_sort::Install(config.particleDepthSortOptimization);
     animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,
@@ -376,6 +409,7 @@ void ApplyBhdPatches() {
          config.borderlessFullscreen && borderlessInitialized,
          config.borderlessFullscreen && gammaInitialized,
          config.mouseScalingFix});
+    high_frequency_menu_cursor::Install(config.highFrequencyMenuCursor, rawInstalled);
 }
 
 }  // namespace

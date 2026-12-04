@@ -4,12 +4,12 @@ project(BHD_QoL_WinMM LANGUAGES CXX)
 add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window.cpp
     src/cursor_clip.cpp src/cursor_visibility.cpp
     src/borderless_fullscreen.cpp src/borderless_gamma.cpp
-    src/raw_input.cpp src/raw_input_math.cpp src/mouse_scaling_fix.cpp src/mousescale_fix.cpp src/camera_fov.cpp src/camera_fov_math.cpp
+    src/raw_input.cpp src/raw_input_math.cpp src/high_frequency_menu_cursor.cpp src/mouse_scaling_fix.cpp src/mousescale_fix.cpp src/camera_fov.cpp src/camera_fov_math.cpp
     src/high_frequency_camera.cpp src/high_frequency_camera_math.cpp
     src/camera_position.cpp src/camera_position_math.cpp
     src/high_frequency_viewmodel.cpp src/high_frequency_viewmodel_math.cpp
     src/remote_player_interpolation.cpp
-    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/radar_psp_labels.cpp src/radar_viewport_fix.cpp
+    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/particle_depth_sort.cpp src/radar_psp_labels.cpp src/radar_viewport_fix.cpp
     src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp
     src/hud_layout.cpp src/hud_layout_math.cpp src/hud_overlays.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
@@ -53,6 +53,13 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(high_frequency_menu_cursor_test tests/high_frequency_menu_cursor_test.cpp)
+    target_compile_features(high_frequency_menu_cursor_test PRIVATE cxx_std_17)
+    add_test(NAME high_frequency_menu_cursor COMMAND high_frequency_menu_cursor_test)
+    add_executable(particle_depth_sort_test tests/particle_depth_sort_test.cpp)
+    target_compile_features(particle_depth_sort_test PRIVATE cxx_std_17)
+    target_compile_definitions(particle_depth_sort_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME particle_depth_sort COMMAND particle_depth_sort_test)
     add_executable(particle_vertex_write_fix_test tests/particle_vertex_write_fix_test.cpp)
     target_compile_features(particle_vertex_write_fix_test PRIVATE cxx_std_17)
     add_test(NAME particle_vertex_write_fix COMMAND particle_vertex_write_fix_test)

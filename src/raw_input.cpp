@@ -29,6 +29,28 @@ using PollMouseInputFn = void(__cdecl*)();
 
 volatile LONG g_accumX = 0;
 volatile LONG g_accumY = 0;
+// The same raw-input producer routes each packet to exactly one consumer.
+constexpr uintptr_t kMenuInitialized = 0x00A3470C;
+volatile LONG g_menuEnabled = 0;
+SRWLOCK g_routeLock = SRWLOCK_INIT;
+bool g_menuRoute = false;
+LONG g_menuX = 0, g_menuY = 0;
+uint32_t g_menuEpoch = 0;
+
+bool MenuMovementEnabled() {
+    return InterlockedCompareExchange(&g_menuEnabled, 0, 0) != 0;
+}
+// Called with g_routeLock held. Discard deltas on transitions instead of
+// transferring them between the menu cursor and the gameplay camera.
+void SyncRouteLocked() {
+    const bool menu = *reinterpret_cast<const volatile int*>(kMenuInitialized) != 0;
+    if (menu == g_menuRoute) return;
+    g_menuRoute = menu;
+    g_menuX = g_menuY = 0;
+    ++g_menuEpoch;
+    InterlockedExchange(&g_accumX, 0);
+    InterlockedExchange(&g_accumY, 0);
+}
 enum BackendState : LONG { kInactive = 0, kRecoveryPending = 1, kActive = 2 };
 volatile LONG g_backendState = kInactive;
 volatile LONG g_registered = 0;
@@ -123,8 +145,12 @@ bool WindowHasInputFocus() {
 }
 
 void ClearInputState() {
+    AcquireSRWLockExclusive(&g_routeLock);
     InterlockedExchange(&g_accumX, 0);
     InterlockedExchange(&g_accumY, 0);
+    g_menuX = g_menuY = 0;
+    ++g_menuEpoch;
+    ReleaseSRWLockExclusive(&g_routeLock);
 }
 
 void ProcessRawMouse(const RAWMOUSE& mouse) {
@@ -138,8 +164,24 @@ void ProcessRawMouse(const RAWMOUSE& mouse) {
     if ((mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 &&
         (mouse.lLastX != 0 || mouse.lLastY != 0) &&
         InterlockedExchange(&g_dropNextMovement, 0) == 0) {
-        InterlockedExchangeAdd(&g_accumX, mouse.lLastX);
-        InterlockedExchangeAdd(&g_accumY, mouse.lLastY);
+        if (MenuMovementEnabled()) {
+            AcquireSRWLockExclusive(&g_routeLock);
+            SyncRouteLocked();
+            if (InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
+                GetForegroundWindow() == g_window) {
+                if (g_menuRoute) {
+                    g_menuX = static_cast<LONG>(uint32_t(g_menuX) + uint32_t(mouse.lLastX));
+                    g_menuY = static_cast<LONG>(uint32_t(g_menuY) + uint32_t(mouse.lLastY));
+                } else {
+                    InterlockedExchangeAdd(&g_accumX, mouse.lLastX);
+                    InterlockedExchangeAdd(&g_accumY, mouse.lLastY);
+                }
+            }
+            ReleaseSRWLockExclusive(&g_routeLock);
+        } else {
+            InterlockedExchangeAdd(&g_accumX, mouse.lLastX);
+            InterlockedExchangeAdd(&g_accumY, mouse.lLastY);
+        }
     }
 }
 
@@ -269,8 +311,14 @@ extern "C" void __cdecl RawPollMouseInput() {
             InterlockedExchange64(&g_pollIntervalCounter, measuredInterval);
         }
     }
+    const bool menuEnabled = MenuMovementEnabled();
+    if (menuEnabled) {
+        AcquireSRWLockExclusive(&g_routeLock);
+        SyncRouteLocked();
+    }
     const LONG x = InterlockedExchange(&g_accumX, 0);
     const LONG y = InterlockedExchange(&g_accumY, 0);
+    if (menuEnabled) ReleaseSRWLockExclusive(&g_routeLock);
     *reinterpret_cast<volatile LONG*>(kRelativeX) = x;
     *reinterpret_cast<volatile LONG*>(kRelativeY) = y;
 }
@@ -355,6 +403,23 @@ void HandleDestroy() {
     UnregisterRawInput();
     g_window = nullptr;
     if (g_inputWindow != nullptr) PostMessageW(g_inputWindow, WM_CLOSE, 0, 0);
+}
+void EnableMenuMovement() {
+    InterlockedExchange(&g_menuEnabled, 1);
+}
+bool TryConsumeMenuMovement(LONG* x, LONG* y, uint32_t* epoch) {
+    if (!x || !y || !epoch || !MenuMovementEnabled() || !g_enabled) return false;
+    AcquireSRWLockExclusive(&g_routeLock);
+    SyncRouteLocked();
+    const bool active = g_menuRoute &&
+        InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
+        GetForegroundWindow() == g_window;
+    if (active) {
+        *x = g_menuX; *y = g_menuY; *epoch = g_menuEpoch;
+        g_menuX = g_menuY = 0;
+    }
+    ReleaseSRWLockExclusive(&g_routeLock);
+    return active;
 }
 bool GetProjectedNativeMovement(LONG* x, LONG* y) {
     if (x == nullptr || y == nullptr || !g_enabled ||
