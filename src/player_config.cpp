@@ -48,25 +48,25 @@ constexpr std::array<Setting, 32> kSettings{{
     {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person movement between the last two game updates.", false, false},
     {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
-    {L"RemotePlayerInterpolation", L"Remote player interpolation (experimental)", L"Smooths the on-foot movement of remote players in multiplayer.", true, false},
-    {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation (experimental)", L"Smooths the poses of remote players on foot between game updates.", true, false},
-    {L"AudioVolumeFix", L"Audio volume fix (experimental)", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, true},
-    {L"SmoothAnimationBlendInterruptions", L"Smooth animation blend interruptions (experimental)", L"Starts interrupted movement blends from the current pose and displacement.", true, true},
-    {L"AdaptiveBlendDuration", L"Adaptive blend duration (experimental)", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, true},
+    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths the on-foot movement of remote players in multiplayer.", true, false},
+    {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", true, false},
+    {L"AudioVolumeFix", L"Audio volume fix", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, true},
+    {L"SmoothAnimationBlendInterruptions", L"Smooth animation blend interruptions", L"Starts interrupted movement blends from the current pose and displacement.", true, true},
+    {L"AdaptiveBlendDuration", L"Adaptive blend duration", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, true},
     {L"PreserveNativeMovementTaps", L"Preserve native movement taps", L"Preserves original movement for isolated and consecutive taps from idle.", true, true},
     {L"PixelPerfectCrosshair", L"Pixel-perfect crosshair", L"Draws the crosshair at its native texture size.", true, false},
     {L"SightAspectRatioCorrection", L"Sight aspect ratio correction", L"Preserves the proportions of weapon sights, Aimpoints, glow and scope reticles.", true, false},
-    {L"RadarPSPLabels", L"Radar PSP labels (experimental)", L"Displays Tactical Map letters on visible PSP icons in the radar.", true, false},
-    {L"RadarPSPLabelsExtended", L"Extended radar PSP labels (experimental)", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", true, false},
-    {L"RadarViewportFix", L"Radar viewport fix (experimental)", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", true, false},
+    {L"RadarPSPLabels", L"Radar PSP labels", L"Displays Tactical Map letters on visible PSP icons in the radar.", true, false},
+    {L"RadarPSPLabelsExtended", L"Extended radar PSP labels", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", true, false},
+    {L"RadarViewportFix", L"Radar viewport fix", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", true, false},
     {L"FriendlyTagsCrosshairFade", L"Friendly tags crosshair fade", L"Reduces friendly tag opacity near the crosshair while preserving native distance fading.", true, false},
     {L"AllowHighResolutionFonts", L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true, true},
-    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix (experimental)", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true, true},
-    {L"ParticleDepthSortOptimization", L"Particle depth sort optimization (experimental)", L"Speeds up transparent particle sorting while retaining native ordering.", true, false},
-    {L"ParticleBatchingOptimization", L"Particle batching optimization (experimental)", L"Groups consecutive particles with identical rendering materials without reordering them.", true, false},
-    {L"ParticleBufferUploadOptimization", L"Particle buffer upload optimization (experimental)", L"Uploads particle geometry in larger batches while preserving native draw order.", true, false},
-    {L"UnlockMenusFPS", L"Unlock menus FPS (experimental)", L"Removes the native menu frame cap; multiplayer host FPS remains capped.", true, false},
-    {L"HighFrequencyMenuCursor", L"High-frequency menu cursor (experimental)", L"Updates the menu cursor every rendered frame using Raw Input when available.", true, false},
+    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true, true},
+    {L"ParticleDepthSortOptimization", L"Particle depth sort optimization", L"Speeds up transparent particle sorting while retaining native ordering.", true, false},
+    {L"ParticleBatchingOptimization", L"Particle batching optimization", L"Groups consecutive particles with identical rendering materials without reordering them.", true, false},
+    {L"ParticleBufferUploadOptimization", L"Particle buffer upload optimization", L"Uploads particle geometry in larger batches while preserving native draw order.", true, false},
+    {L"UnlockMenusFPS", L"Unlock menus FPS", L"Removes the native menu frame cap; multiplayer host FPS remains capped.", true, false},
+    {L"HighFrequencyMenuCursor", L"High-frequency menu cursor", L"Updates the menu cursor every rendered frame using Raw Input when available.", true, false},
 }};
 
 struct SettingCategory {
@@ -547,7 +547,7 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
                 SetTextColor(deviceContext,
                              kSettings[settingIndex].recommended
                                  ? RGB(0, 128, 0)
-                                 : RGB(96, 96, 96));
+                                 : RGB(180, 0, 0));
                 SetBkColor(deviceContext, GetSysColor(COLOR_BTNFACE));
                 return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
             }
@@ -581,10 +581,10 @@ void CreateSettingsControls(HWND page) {
             }
         } else {
             gRecommendationLabels[index] = MakeControl(
-            page, L"STATIC",
-            kSettings[index].recommended ? L"(recommended)" : L"(optional)",
-            SS_LEFT | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
-            kFirstRecommendationId + static_cast<int>(index));
+                page, L"STATIC",
+                kSettings[index].recommended ? L"(recommended)" : L"(experimental)",
+                SS_LEFT | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
+                kFirstRecommendationId + static_cast<int>(index));
         }
 
         HDC deviceContext = GetDC(page);

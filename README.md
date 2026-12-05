@@ -46,12 +46,20 @@ that patch the same game code still require compatibility testing. Only one
 | `RadarViewportFix` | `1` | Removes the FXAA border with software clipping, preserving the native circular radar mask. |
 | `FriendlyTagsCrosshairFade` | `1` | Reduces friendly tag opacity near the crosshair (32 to 96 pixels at 1080p), respecting native distance fading. |
 | `HUDAspectMode` | `5` | 5 adaptive (exact game resolution); 0 original stretched; 1 centered 4:3; 2 fixed 16:9; 3 fixed 21:9; 4 fixed 32:9. Lateral HUD groups are anchored within the selected ratio while overlay windows remain centered. Existing numeric values are unchanged; the legacy PreserveHUDAspectRatio setting is read when HUDAspectMode is absent. |
-| `UseCorrectAspectFOV` | `1` | Corrects the field of view for internal render resolutions wider than 4:3 without changing zoom, scopes, or special cameras. |
-| `MouseScalingFix` | `1` | Fixes rounding of small mouse movements, especially noticeable when using scoped weapons. |
-| `MousescaleFix` | `1` | Makes a bare `mousescale` query safe and preserves `mousescale N` changes across mission loads. |
-| `AdaptiveScreenCenter` | `1` | Uses the current game window's client center for cursor recentering and relative movement when the game uses its original mouse input routine. |
-| `ScaleCursorClipToResolution` | `1` | Uses the current resolution when confining the cursor instead of fixed 640x480 bounds. |
-| `RestoreCursorClip` | `1` | Uses the full game client area when the active game confines the cursor. Restores confinement after Alt+Tab and window or display changes while honoring explicit releases. Works independently of `RawMouseInput`. |
+| `UseCorrectAspectFOV` | `1` (recommended) | Corrects the field of view for internal render resolutions wider than 4:3 without changing zoom, scopes, or special cameras. |
+| `MouseScalingFix` | `1` (recommended) | Fixes rounding of small mouse movements, especially noticeable when using scoped weapons. |
+| `MousescaleFix` | `1` (recommended) | Makes a bare `mousescale` query safe and preserves `mousescale N` changes across mission loads. |
+| `AdaptiveScreenCenter` | `1` (recommended) | Uses the current game window's client center for cursor recentering and relative movement when the game uses its original mouse input routine. |
+| `ScaleCursorClipToResolution` | `1` (recommended) | Uses the current resolution when confining the cursor instead of fixed 640x480 bounds. |
+| `RestoreCursorClip` | `1` (recommended) | Uses the full game client area when the active game confines the cursor. Restores confinement after Alt+Tab and window or display changes while honoring explicit releases. Works independently of `RawMouseInput`. |
+
+| `AllowHighResolutionFonts` | `1` (recommended) | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
+| `RawMouseInput` | `1` (recommended) | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
+| `ParticleVertexWriteOnlyFix` | `1` (recommended) | Computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
+| `AudioVolumeFix` | `1` (recommended) | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
+| `SmoothAnimationBlendInterruptions` | `1` (recommended) | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
+| `AdaptiveBlendDuration` | `1` (recommended) | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
+| `PreserveNativeMovementTaps` | `1` (recommended) | Preserves native movement and blend duration for isolated and consecutive taps from native idle to locomotion and back to idle of the same stance. Requires `SmoothAnimationBlendInterruptions=1`. |
 
 #### Experimental
 
@@ -59,8 +67,6 @@ that patch the same game code still require compatibility testing. Only one
 | --- | :---: | --- |
 | `BorderlessFullscreen` | `1` | Runs the game in a borderless window that covers the entire monitor. |
 | `ForceDesktopResolution` | `1` | With `BorderlessFullscreen=1`, uses the monitor resolution as the internal render resolution. At `0`, the resolution selected in the game is stretched to fill the screen. Has no effect when borderless mode is disabled. |
-| `AllowHighResolutionFonts` | `1` | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
-| `RawMouseInput` | `1` | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
 | `HighFrequencyMenuCursor` | `1` | Updates the front-end menu cursor before each rendered frame. With RawMouseInput enabled and active, consumes isolated raw deltas at one client pixel per count; otherwise samples the Windows cursor. Native button handling and menu tick/animation frequency are retained. Best used with UnlockMenusFPS=1. Experimental; live focus/click validation pending. |
 | `HighFrequencyCamera` | `1` | Applies Raw Input movement that arrived after the latest game update to the local first-person presentation camera. Requires `RawMouseInput=1`. |
 | `IndependentCameraRotation` | `0` | Experimental on-foot first-person rotation shared by the renderer and the simulation. Requires `RawMouseInput=1` and takes precedence over `HighFrequencyCamera`. |
@@ -70,12 +76,7 @@ that patch the same game code still require compatibility testing. Only one
 | `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
-| `ParticleVertexWriteOnlyFix` | `1` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
-| `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
-| `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |
-| `AdaptiveBlendDuration` | `1` | Shortens interrupted blends according to the existing destination state weight. Requires `SmoothAnimationBlendInterruptions=1`. |
-| `PreserveNativeMovementTaps` | `1` | Preserves native movement and blend duration for isolated and consecutive taps from native idle to locomotion and back to idle of the same stance. Requires `SmoothAnimationBlendInterruptions=1`. |
 | `RemotePlayerInterpolation` | `1` | Interpolates the on-foot third-person bodies of remote players on a multiplayer client. Adds up to 100 ms of visual delay and is independent of the camera and Raw Input options. |
 | `RemotePlayerAnimationInterpolation` | `1` | Blends the rendered skeletal poses of remote players on foot between consecutive game updates. Can run independently of `RemotePlayerInterpolation`. Adds up to one game update of pose delay (normally 16 ms). |
 
@@ -244,7 +245,7 @@ The separate effect-group sort remains native. Independent of the vertex
 write-only fix. Default: on. Differential tests against the original x86
 machine code passed; in-game FPS and visual validation remain pending.
 
-### Particle vertex buffer write-only fix (experimental)
+### Particle vertex buffer write-only fix
 
 Set `ParticleVertexWriteOnlyFix=1` in `[PatchGroups]` or use Graphics & Performance.
 The native particle renderers (0x00554960, 0x0055AAD0 and 0x0055B3C0) transform
@@ -254,10 +255,10 @@ each path to a stack scratch vector and writes the final positions once,
 retaining the original transform dispatch, x87 addition and path-specific
 register reloads. It does not change particle density, ordering, materials, UVs,
 colors, indices, or simulation. All three code signatures are checked before
-any patch is installed. Default: off. The first path showed a measurable FPS
+any patch is installed. Default: on. The first path showed a measurable FPS
 benefit in a user benchmark; the two additional paths require runtime validation.
 
-### Smooth animation blend interruptions (experimental)
+### Smooth animation blend interruptions
 
 Set `SmoothAnimationBlendInterruptions=1` in `[PatchGroups]` or enable the
 Movement checkbox in BHD Player Config before launching the game. Default: on.
@@ -273,10 +274,10 @@ Native roll rotation, jump physics and queued animation completion remain
 handled by the game. Remote players, vehicles and unsupported animation
 layouts retain native behavior.
 The DLL checks x86 call sites and native function signatures before patching.
-This option changes real movement and is experimental; test offline first and
-use consistently in multiplayer only with the server/community's approval.
+This option changes real movement. Test offline first and use consistently in
+multiplayer only with the server/community's approval.
 
-### Adaptive blend duration (experimental)
+### Adaptive blend duration
 
 Set `AdaptiveBlendDuration=1` in `[PatchGroups]` or use the Movement checkbox.
 Requires `SmoothAnimationBlendInterruptions=1`; otherwise it has no effect.
