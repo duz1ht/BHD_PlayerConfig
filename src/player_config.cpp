@@ -8,6 +8,7 @@
 #include "player_config_resource.h"
 #include "crosshair_editor.h"
 #include "aimpoint_editor.h"
+#include "name_editor.h"
 #include "hud_aspect_ratio.h"
 
 namespace {
@@ -96,6 +97,7 @@ HWND gSettingsScrollbar = nullptr;
 HWND gCrosshairPage = nullptr;
 HWND gAimpointPage = nullptr;
 HWND gHudPage = nullptr;
+HWND gNamePage = nullptr;
 HWND gHudAspect = nullptr;
 int gAppliedHudAspect = int(hud_aspect_ratio::DefaultMode);
 HWND gStatus = nullptr;
@@ -159,9 +161,10 @@ void UpdateApplyButton() {
     EnableWindow(GetDlgItem(GetParent(gTab), kApplyId),
                  selected == 1 || (selected == 0 && HasPendingSettings()) ||
                  (selected == 2 && aimpoint_editor::Pending()) ||
-                 (selected == 3 && HudAspectMode() != gAppliedHudAspect));
+                 (selected == 3 && HudAspectMode() != gAppliedHudAspect) || (selected == 4 && name_editor::Pending()));
 }
 
+void NameChanged() { UpdateApplyButton(); SetStatus(name_editor::Status()); }
 void AimpointChanged() {
     UpdateApplyButton();
     SetStatus(aimpoint_editor::Pending() ? L"Changes pending. Click Apply." : L"No pending changes.");
@@ -248,13 +251,15 @@ void ShowSelectedTab() {
     ShowWindow(gCrosshairPage, selected == 1 ? SW_SHOW : SW_HIDE);
     ShowWindow(gAimpointPage, selected == 2 ? SW_SHOW : SW_HIDE);
     ShowWindow(gHudPage, selected == 3 ? SW_SHOW : SW_HIDE);
+    ShowWindow(gNamePage, selected == 4 ? SW_SHOW : SW_HIDE);
     // Keep the active sibling page above the tab background.
     HWND activePage = selected == 0 ? gSettingsPage :
-                      selected == 1 ? gCrosshairPage : selected == 2 ? gAimpointPage : gHudPage;
+                      selected == 1 ? gCrosshairPage : selected == 2 ? gAimpointPage : selected == 3 ? gHudPage : gNamePage;
     SetWindowPos(activePage, HWND_TOP, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     ShowWindow(gStatus, selected != 1 ? SW_SHOW : SW_HIDE);
     if (selected == 2) AimpointChanged();
+    if (selected == 4) { name_editor::Activate(); NameChanged(); }
     if (selected == 3) SetStatus(HudAspectMode() != gAppliedHudAspect ? L"Changes pending. Click Apply." : L"No pending changes.");
     ShowWindow(GetDlgItem(window, kDefaultsId), selected == 0 ? SW_SHOW : SW_HIDE);
     ShowWindow(GetDlgItem(window, kApplyId), SW_SHOW);
@@ -286,6 +291,7 @@ void Layout(HWND window) {
     MoveWindow(gHudPage, pageRect.left, pageRect.top,
                pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
 
+    MoveWindow(gNamePage, pageRect.left, pageRect.top, pageRect.right-pageRect.left, pageRect.bottom-pageRect.top, TRUE);
     const bool crosshair = TabCtrl_GetCurSel(gTab) == 1;
     const int saveWidth = crosshair ? 120 : buttonWidth;
     const int reloadWidth = crosshair ? 170 : buttonWidth;
@@ -541,7 +547,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!gBoldFont) gBoldFont = gFont;
             gTab = MakeControl(window, WC_TABCONTROLW, L"", WS_TABSTOP | WS_CLIPSIBLINGS,
                                0, 0, 0, 0, kTabId);
-            constexpr std::array tabs{L"Settings", L"Crosshair", L"Aimpoint", L"HUD"};
+            constexpr std::array tabs{L"Settings", L"Crosshair", L"Aimpoint", L"HUD", L"Name Editor"};
             for (size_t index = 0; index < tabs.size(); ++index) {
                 TCITEMW item{};
                 item.mask = TCIF_TEXT;
@@ -563,6 +569,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Ultrawide 21:9"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Super Ultrawide 32:9"));
             MakeControl(gHudPage, L"STATIC", L"Adaptive matches the current game resolution. Fixed modes use the selected aspect ratio. In-game windows stay centered.", SS_LEFT, 18, 80, 450, 44);
+            gNamePage = name_editor::Create(window, gFont, NameChanged);
             CreateSettingsControls(gSettingsPage);
             gStatus = MakeControl(window, L"STATIC", L"", SS_LEFT, 0, 0, 0, 0);
             MakeControl(window, L"BUTTON", L"Defaults", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 0, 0, kDefaultsId);
@@ -597,6 +604,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         UpdateApplyButton();
                     }
                     else if (TabCtrl_GetCurSel(gTab) == 3) SaveHudAspect(window);
+                    else if (TabCtrl_GetCurSel(gTab) == 4) { name_editor::Save(); NameChanged(); }
                     return 0;
                 case kLoadCrosshairId:
                     if (TabCtrl_GetCurSel(gTab) == 1) crosshair_editor::LoadCurrentCrosshair();

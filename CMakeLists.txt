@@ -34,6 +34,7 @@ target_link_libraries(winmm PRIVATE shlwapi)
 
 add_executable(bhd_player_config WIN32
     src/player_config.cpp
+    src/name_editor.cpp
     src/crosshair_editor.cpp
     src/aimpoint_editor.cpp
     src/aimpoint_config.cpp
