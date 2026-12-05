@@ -69,7 +69,7 @@ that patch the same game code still require compatibility testing. Only one
 | `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
-| `ParticleVertexWriteOnlyFix` | `0` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
+| `ParticleVertexWriteOnlyFix` | `1` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
 | `AudioVolumeFix` | `1` | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
 | `SmoothAnimationBlendInterruptions` | `1` | Preserves the current pose and root motion when an on-foot local-player movement blend is interrupted, while retaining native blend durations when adaptive duration is disabled. |

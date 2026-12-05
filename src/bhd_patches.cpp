@@ -63,7 +63,7 @@ struct PatchConfig {
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
     bool audioVolumeFix = true;
-    bool particleVertexWriteOnlyFix = false;
+    bool particleVertexWriteOnlyFix = true;
     bool particleDepthSortOptimization = true;
     bool particleBatchingOptimization = true;
     bool particleBatchingTelemetry = false;

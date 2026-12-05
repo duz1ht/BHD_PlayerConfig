@@ -59,7 +59,7 @@ constexpr std::array<Setting, 32> kSettings{{
     {L"RadarViewportFix", L"Radar viewport fix (experimental)", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", true, false},
     {L"FriendlyTagsCrosshairFade", L"Friendly tags crosshair fade", L"Reduces friendly tag opacity near the crosshair while preserving native distance fading.", true, false},
     {L"AllowHighResolutionFonts", L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true, true},
-    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix (experimental)", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", false, true},
+    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix (experimental)", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true, true},
     {L"ParticleDepthSortOptimization", L"Particle depth sort optimization (experimental)", L"Speeds up transparent particle sorting while retaining native ordering.", true, false},
     {L"ParticleBatchingOptimization", L"Particle batching optimization (experimental)", L"Groups consecutive particles with identical rendering materials without reordering them.", true, false},
     {L"ParticleBufferUploadOptimization", L"Particle buffer upload optimization (experimental)", L"Uploads particle geometry in larger batches while preserving native draw order.", true, false},
