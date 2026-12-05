@@ -23,6 +23,8 @@ constexpr int kDefaultsId = 103;
 constexpr int kHudAspectId = 104;
 constexpr int kFirstSettingId = 1000;
 constexpr int kFirstRecommendationId = 3000;
+constexpr size_t kCameraRotationSetting = 9;
+constexpr wchar_t kIndependentRotationKey[] = L"IndependentCameraRotation";
 
 struct Setting {
     const wchar_t* key;
@@ -42,7 +44,7 @@ constexpr std::array<Setting, 32> kSettings{{
     {L"MousescaleFix", L"Mousescale fix", L"Makes queries safe and preserves command changes across mission loads.", true, true},
     {L"ScaleCursorClipToResolution", L"Scale cursor confinement", L"Uses the current resolution for cursor confinement bounds.", true, true},
     {L"RestoreCursorClip", L"Restore cursor confinement", L"Restores confinement after focus, display or window changes.", true, true},
-    {L"HighFrequencyCamera", L"High-frequency camera rotation", L"Applies recent Raw Input to the presentation camera.", true, false},
+    {L"HighFrequencyCamera", L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", true, false},
     {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person movement between the last two game updates.", false, false},
     {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
@@ -109,6 +111,9 @@ std::array<HWND, kSettings.size()> gSettingDescriptions{};
 std::array<HWND, kSettings.size()> gRecommendationLabels{};
 std::array<int, kSettings.size()> gSettingTitleWidths{};
 std::array<bool, kSettings.size()> gAppliedSettings{};
+enum CameraRotation { OriginalRotation, HighFrequencyRotation, IndependentRotation };
+int gAppliedCameraRotation = HighFrequencyRotation;
+bool gCameraRotationConflict = false;
 int gSettingsScrollPosition = 0;
 int gWheelRemainder = 0;
 
@@ -144,8 +149,14 @@ bool SettingEnabled(size_t index) {
     return IsDlgButtonChecked(gSettingsPage, kFirstSettingId + static_cast<int>(index)) == BST_CHECKED;
 }
 
+int SelectedCameraRotation() {
+    return static_cast<int>(SendMessageW(gSettingCheckboxes[kCameraRotationSetting], CB_GETCURSEL, 0, 0));
+}
+
 bool HasPendingSettings() {
+    if (gCameraRotationConflict || SelectedCameraRotation() != gAppliedCameraRotation) return true;
     for (size_t index = 0; index < kSettings.size(); ++index) {
+        if (index == kCameraRotationSetting) continue;
         if (SettingEnabled(index) != gAppliedSettings[index]) return true;
     }
     return false;
@@ -176,6 +187,18 @@ void LoadSettings(bool defaultsOnly) {
         const bool enabled = defaultsOnly
             ? setting.defaultValue
             : GetPrivateProfileIntW(kSection, setting.key, setting.defaultValue ? 1 : 0, gIniPath) != 0;
+        if (index == kCameraRotationSetting) {
+            const bool independent = !defaultsOnly &&
+                GetPrivateProfileIntW(kSection, kIndependentRotationKey, 0, gIniPath) != 0;
+            const int rotation = independent ? IndependentRotation :
+                (enabled ? HighFrequencyRotation : OriginalRotation);
+            if (!defaultsOnly) {
+                gAppliedCameraRotation = rotation;
+                gCameraRotationConflict = enabled && independent;
+            }
+            SendMessageW(gSettingCheckboxes[index], CB_SETCURSEL, rotation, 0);
+            continue;
+        }
         if (!defaultsOnly) gAppliedSettings[index] = enabled;
         CheckDlgButton(gSettingsPage, kFirstSettingId + static_cast<int>(index),
                        enabled ? BST_CHECKED : BST_UNCHECKED);
@@ -190,6 +213,24 @@ void SaveSettings(HWND owner) {
     if (!HasPendingSettings()) return;
     bool saved = true;
     for (size_t index = 0; index < kSettings.size(); ++index) {
+        if (index == kCameraRotationSetting) {
+            const int rotation = SelectedCameraRotation();
+            if (rotation == gAppliedCameraRotation && !gCameraRotationConflict) continue;
+            const bool independent = rotation == IndependentRotation;
+            // Write the inactive key first so switching modes cannot enable both.
+            const auto* firstKey = independent ? kSettings[index].key : kIndependentRotationKey;
+            const auto* secondKey = independent ? kIndependentRotationKey : kSettings[index].key;
+            if (WritePrivateProfileStringW(kSection, firstKey, L"0", gIniPath) &&
+                WritePrivateProfileStringW(kSection, secondKey,
+                    rotation == OriginalRotation ? L"0" : L"1", gIniPath)) {
+                gAppliedCameraRotation = rotation;
+                gCameraRotationConflict = false;
+            } else {
+                gCameraRotationConflict = true;
+                saved = false;
+            }
+            continue;
+        }
         const bool enabled = SettingEnabled(index);
         if (enabled == gAppliedSettings[index]) continue;
         if (WritePrivateProfileStringW(kSection, kSettings[index].key,
@@ -358,8 +399,16 @@ void LayoutSettingsControls() {
             const int checkboxWidth = std::min(
                 gSettingTitleWidths[settingIndex] + 22,
                 contentWidth > 48 ? contentWidth - 48 : 0);
-            move(gSettingCheckboxes[settingIndex], 24, settingY, checkboxWidth, 21);
-            if (gRecommendationLabels[settingIndex]) {
+            if (settingIndex == kCameraRotationSetting) {
+                const int left = 24 + gSettingTitleWidths[settingIndex] + 12;
+                move(gRecommendationLabels[settingIndex], 24, settingY + 3,
+                     gSettingTitleWidths[settingIndex] + 4, 19);
+                move(gSettingCheckboxes[settingIndex], left, settingY,
+                     std::clamp(contentWidth - left - 20, 0, 300), 150);
+            } else {
+                move(gSettingCheckboxes[settingIndex], 24, settingY, checkboxWidth, 21);
+            }
+            if (settingIndex != kCameraRotationSetting && gRecommendationLabels[settingIndex]) {
                 const int recommendationX = 24 + checkboxWidth + 5;
                 move(gRecommendationLabels[settingIndex], recommendationX, settingY + 2,
                      contentWidth > recommendationX + 8
@@ -478,7 +527,9 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
             return 0;
         }
         case WM_COMMAND:
-            if (HIWORD(wParam) == BN_CLICKED &&
+            if ((HIWORD(wParam) == BN_CLICKED ||
+                 (HIWORD(wParam) == CBN_SELCHANGE &&
+                  LOWORD(wParam) == kFirstSettingId + kCameraRotationSetting)) &&
                 LOWORD(wParam) >= kFirstSettingId &&
                 LOWORD(wParam) < kFirstSettingId + static_cast<int>(kSettings.size())) {
                 UpdateApplyButton();
@@ -509,20 +560,32 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
 void CreateSettingsControls(HWND page) {
     gSettingsScrollbar = MakeControl(page, L"SCROLLBAR", L"", SBS_VERT, 0, 0, 0, 0);
     for (size_t index = 0; index < kSettings.size(); ++index) {
+        if (index == kCameraRotationSetting) {
+            gRecommendationLabels[index] = MakeControl(
+                page, L"STATIC", kSettings[index].title, SS_LEFT, 0, 0, 0, 0);
+        }
+        const bool cameraRotation = index == kCameraRotationSetting;
         gSettingCheckboxes[index] = MakeControl(
-            page, L"BUTTON", kSettings[index].title,
-            BS_AUTOCHECKBOX | WS_TABSTOP | WS_CLIPSIBLINGS, 0, 0, 0, 0,
+            page, cameraRotation ? L"COMBOBOX" : L"BUTTON", cameraRotation ? L"" : kSettings[index].title,
+            (cameraRotation ? CBS_DROPDOWNLIST : BS_AUTOCHECKBOX) | WS_TABSTOP | WS_CLIPSIBLINGS,
+            0, 0, 0, 0,
             kFirstSettingId + static_cast<int>(index));
         SendMessageW(gSettingCheckboxes[index], WM_SETFONT,
                      reinterpret_cast<WPARAM>(gBoldFont), TRUE);
         gSettingDescriptions[index] = MakeControl(
             page, L"STATIC", kSettings[index].description, SS_LEFT | WS_CLIPSIBLINGS,
             0, 0, 0, 0);
-        gRecommendationLabels[index] = MakeControl(
+        if (cameraRotation) {
+            for (const auto* option : {L"Original", L"High frequency", L"Independent (experimental)"}) {
+                SendMessageW(gSettingCheckboxes[index], CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
+            }
+        } else {
+            gRecommendationLabels[index] = MakeControl(
             page, L"STATIC",
             kSettings[index].recommended ? L"(recommended)" : L"(optional)",
             SS_LEFT | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
             kFirstRecommendationId + static_cast<int>(index));
+        }
 
         HDC deviceContext = GetDC(page);
         const auto previousFont = SelectObject(deviceContext, gBoldFont);

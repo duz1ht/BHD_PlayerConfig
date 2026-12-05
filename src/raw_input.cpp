@@ -27,13 +27,16 @@ constexpr unsigned char kExpectedPollBytes[] = {
 constexpr size_t kDetourSize = sizeof(kExpectedPollBytes);
 using PollMouseInputFn = void(__cdecl*)();
 
-// The same raw-input producer routes each packet to exactly one consumer.
+// Menu and gameplay use separate totals. Independent rotation keeps its own
+// gameplay total so render and simulation can consume it on either cadence.
 constexpr uintptr_t kMenuInitialized = 0x00A3470C;
 volatile LONG g_menuEnabled = 0;
 SRWLOCK g_routeLock = SRWLOCK_INIT;
-// Both totals are published, sampled, and cleared as X/Y pairs under g_routeLock.
+// Totals are published, sampled, and cleared as X/Y pairs under g_routeLock.
 POINT g_gameMovement = {};
 POINT g_menuMovement = {};
+POINT g_independentMovement = {};
+bool g_independentMovementEnabled = false;
 bool g_menuRoute = false;
 uint32_t g_menuEpoch = 0;
 
@@ -49,6 +52,7 @@ void SyncRouteLocked() {
     g_menuMovement = {};
     ++g_menuEpoch;
     g_gameMovement = {};
+    g_independentMovement = {};
 }
 enum BackendState : LONG { kInactive = 0, kRecoveryPending = 1, kActive = 2 };
 volatile LONG g_backendState = kInactive;
@@ -146,6 +150,7 @@ bool WindowHasInputFocus() {
 void ClearInputState() {
     AcquireSRWLockExclusive(&g_routeLock);
     g_gameMovement = {};
+    g_independentMovement = {};
     g_menuMovement = {};
     ++g_menuEpoch;
     ReleaseSRWLockExclusive(&g_routeLock);
@@ -169,6 +174,13 @@ void ProcessRawMouse(const RAWMOUSE& mouse) {
             POINT& total = g_menuRoute ? g_menuMovement : g_gameMovement;
             total.x = static_cast<LONG>(uint32_t(total.x) + uint32_t(mouse.lLastX));
             total.y = static_cast<LONG>(uint32_t(total.y) + uint32_t(mouse.lLastY));
+            if (g_independentMovementEnabled && !g_menuRoute &&
+                !*reinterpret_cast<const volatile int*>(kMenuInitialized)) {
+                g_independentMovement.x = static_cast<LONG>(
+                    uint32_t(g_independentMovement.x) + uint32_t(mouse.lLastX));
+                g_independentMovement.y = static_cast<LONG>(
+                    uint32_t(g_independentMovement.y) + uint32_t(mouse.lLastY));
+            }
         }
         ReleaseSRWLockExclusive(&g_routeLock);
     }
@@ -407,6 +419,37 @@ bool TryConsumeMenuMovement(LONG* x, LONG* y, uint32_t* epoch) {
     ReleaseSRWLockExclusive(&g_routeLock);
     return active;
 }
+void EnableIndependentMovement() {
+    AcquireSRWLockExclusive(&g_routeLock);
+    g_independentMovementEnabled = true;
+    ReleaseSRWLockExclusive(&g_routeLock);
+}
+
+bool ConsumeIndependentMovement(POINT& movement, uint32_t& epoch) {
+    AcquireSRWLockExclusive(&g_routeLock);
+    if (MenuMovementEnabled()) SyncRouteLocked();
+    const bool active = g_independentMovementEnabled && !g_menuRoute &&
+        !*reinterpret_cast<const volatile int*>(kMenuInitialized) &&
+        InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
+        GetForegroundWindow() == g_window;
+    movement = g_independentMovement;
+    g_independentMovement = {};
+    epoch = g_menuEpoch;
+    ReleaseSRWLockExclusive(&g_routeLock);
+    return active;
+}
+
+void ClearNativeSmoothing() {
+    // On return to native input, do not replay a substep or smoothing tail
+    // from movement the independent direction has already applied.
+    constexpr uintptr_t terms[] = {
+        kPreviousXTerm, kPreviousYTerm,
+        0x009F528C, 0x009FB290,  // Current X/Y substep.
+        0x009FB14C, 0x009F5294,  // Remaining X/Y movement on the final substep.
+    };
+    for (const auto address : terms) *reinterpret_cast<volatile LONG*>(address) = 0;
+}
+
 bool GetProjectedNativeMovement(LONG* x, LONG* y) {
     if (x == nullptr || y == nullptr || !g_enabled ||
         InterlockedCompareExchange(&g_backendState, kInactive, kInactive) != kActive) {

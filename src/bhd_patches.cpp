@@ -58,6 +58,7 @@ struct PatchConfig {
     bool mousescaleFix = true;
     bool useCorrectAspectFov = true;
     bool highFrequencyCamera = true;
+    bool independentCameraRotation = false;
     bool highFrequencyCameraPosition = false;
     bool highFrequencyCameraPositionExtrapolation = true;
     bool highFrequencyViewmodel = true;
@@ -323,6 +324,8 @@ PatchConfig LoadPatchConfig() {
         BoolFromIni(iniPath, L"UseCorrectAspectFOV", config.useCorrectAspectFov);
     config.highFrequencyCamera =
         BoolFromIni(iniPath, L"HighFrequencyCamera", config.highFrequencyCamera);
+    config.independentCameraRotation =
+        BoolFromIni(iniPath, L"IndependentCameraRotation", config.independentCameraRotation);
     config.highFrequencyCameraPosition = BoolFromIni(
         iniPath, L"HighFrequencyCameraPosition", config.highFrequencyCameraPosition);
     config.highFrequencyCameraPositionExtrapolation = BoolFromIni(
@@ -415,7 +418,8 @@ void ApplyBhdPatches() {
         cursor_clip::InstallGameHook();
     }
     const bool rawInstalled = config.rawMouseInput && raw_input::Install(true);
-    const bool cameraRotation = config.highFrequencyCamera && rawInstalled;
+    const bool independentRotation = rawInstalled && config.independentCameraRotation;
+    const bool cameraRotation = rawInstalled && config.highFrequencyCamera && !independentRotation;
     auto positionMode = camera_position::Mode::Disabled;
     if (config.highFrequencyCameraPositionExtrapolation) {
         positionMode = camera_position::Mode::Extrapolation;
@@ -423,9 +427,9 @@ void ApplyBhdPatches() {
         positionMode = camera_position::Mode::Interpolation;
     }
     const bool cameraInstalled = camera_fov::Install(
-        config.useCorrectAspectFov, cameraRotation, positionMode);
+        config.useCorrectAspectFov, cameraRotation, independentRotation, positionMode);
     high_frequency_viewmodel::Install(config.highFrequencyViewmodel && cameraInstalled &&
-                                      (cameraRotation || camera_position::IsEnabled()));
+                                      (cameraRotation || independentRotation || camera_position::IsEnabled()));
     game_window::Configure(
         {rawInstalled, config.restoreCursorClip,
          config.borderlessFullscreen && borderlessInitialized,

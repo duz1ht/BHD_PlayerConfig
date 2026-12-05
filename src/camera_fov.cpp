@@ -154,31 +154,29 @@ bool InstallHook(unsigned char *hook) {
 }
 } // namespace
 
-bool Install(bool enabled, bool highFrequencyCameraEnabled,
+bool Install(bool enabled, bool highFrequencyCameraEnabled, bool independentRotation,
              camera_position::Mode cameraPositionMode) {
     g_fovEnabled = enabled;
     high_frequency_camera::SetEnabled(false);
-    if (!enabled && !highFrequencyCameraEnabled && cameraPositionMode == camera_position::Mode::Disabled) {
+    if (!enabled && !highFrequencyCameraEnabled && !independentRotation &&
+        cameraPositionMode == camera_position::Mode::Disabled) {
         return false;
     }
-    if (g_installed) {
-        high_frequency_camera::SetEnabled(highFrequencyCameraEnabled);
-        camera_position::Install(cameraPositionMode);
-        return true;
-    }
-
     static_assert(sizeof(void *) == 4, "UseCorrectAspectFOV requires a 32-bit build");
-    g_moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-    auto *hook = reinterpret_cast<unsigned char *>(g_moduleBase + kBuildCameraRva);
-    if (memcmp(hook, kBuildCameraSignature, sizeof(kBuildCameraSignature)) != 0) {
-        return false;
-    }
-    if (!InstallHook(hook)) {
-        return false;
+    if (!g_installed) {
+        g_moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        auto *hook = reinterpret_cast<unsigned char *>(g_moduleBase + kBuildCameraRva);
+        if (memcmp(hook, kBuildCameraSignature, sizeof(kBuildCameraSignature)) != 0 ||
+            !InstallHook(hook)) {
+            return false;
+        }
+        g_installed = true;
     }
 
-    g_installed = true;
     high_frequency_camera::SetEnabled(highFrequencyCameraEnabled);
+    if (independentRotation && !high_frequency_camera::InstallIndependent()) {
+        high_frequency_camera::SetEnabled(true);
+    }
     camera_position::Install(cameraPositionMode);
     return true;
 }
