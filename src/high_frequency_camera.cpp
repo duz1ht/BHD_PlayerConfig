@@ -95,6 +95,10 @@ bool UsesStandardLookBindings() {
 }
 
 bool UpdateIndependentLook() {
+    if (raw_input::GameplayMovementBlocked()) {
+        g_look = {};
+        return false;
+    }
     POINT movement{};
     uint32_t epoch = 0;
     const bool active = raw_input::ConsumeIndependentMovement(movement, epoch);
@@ -164,6 +168,7 @@ void __cdecl ApplyIndependentLookAtTick(int tick) {
 
 void SetEnabled(bool enabled) {
     g_enabled = enabled;
+    if (enabled) raw_input::EnableGameplayBlockCheck();
     InterlockedExchange(&g_cameraPoseValid, 0);
     std::memset(g_simulationCameraPose, 0, sizeof(g_simulationCameraPose));
     std::memset(g_presentationCameraPose, 0, sizeof(g_presentationCameraPose));
@@ -188,6 +193,7 @@ bool InstallIndependent() {
     DWORD ignored = 0;
     VirtualProtect(call, sizeof(expected), previousProtection, &ignored);
     raw_input::EnableIndependentMovement();
+    raw_input::EnableGameplayBlockCheck();
     g_enabled = false;
     g_independent = true;
     return true;
@@ -237,7 +243,8 @@ bool Apply(void* sourceCamera) {
 
     LONG projectedX = 0;
     LONG projectedY = 0;
-    if (!g_enabled || !raw_input::GetProjectedNativeMovement(&projectedX, &projectedY) ||
+    if (!g_enabled || raw_input::GameplayMovementBlocked() ||
+        !raw_input::GetProjectedNativeMovement(&projectedX, &projectedY) ||
         (projectedX == 0 && projectedY == 0)) {
         for (int index = 0; index < 6; ++index) {
             g_presentationCameraPose[index] = reinterpret_cast<int32_t*>(camera)[index + 1];

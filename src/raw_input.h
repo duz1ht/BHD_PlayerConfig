@@ -13,6 +13,8 @@ void HandleFocusLost();
 bool HandleFocusGained();
 void HandleDestroy();
 bool GetProjectedNativeMovement(LONG* x, LONG* y);
+void EnableGameplayBlockCheck();
+bool GameplayMovementBlocked();
 void EnableIndependentMovement();
 bool ConsumeIndependentMovement(POINT& movement, uint32_t& epoch);
 void ClearNativeSmoothing();

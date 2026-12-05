@@ -18,6 +18,7 @@ constexpr uintptr_t kRelativeY = 0x00F655F0;
 constexpr uintptr_t kMouseSubsteps = 0x00A02248;
 constexpr uintptr_t kPreviousXTerm = 0x009F3750;
 constexpr uintptr_t kPreviousYTerm = 0x009FB280;
+constexpr uintptr_t kNativeGameplayBlocked = 0x00425830;
 constexpr wchar_t kInputWindowClass[] = L"BHD_QoL_RawInputSink";
 
 // Copy whole instructions: sub esp,24h; push esi; mov esi,[006112BCh].
@@ -37,8 +38,11 @@ POINT g_gameMovement = {};
 POINT g_menuMovement = {};
 POINT g_independentMovement = {};
 bool g_independentMovementEnabled = false;
+bool g_checkGameplayBlock = false;
+bool g_gameplayBlocked = false;
 bool g_menuRoute = false;
 uint32_t g_menuEpoch = 0;
+uint32_t g_independentEpoch = 0;
 
 bool MenuMovementEnabled() {
     return InterlockedCompareExchange(&g_menuEnabled, 0, 0) != 0;
@@ -51,6 +55,7 @@ void SyncRouteLocked() {
     g_menuRoute = menu;
     g_menuMovement = {};
     ++g_menuEpoch;
+    ++g_independentEpoch;
     g_gameMovement = {};
     g_independentMovement = {};
 }
@@ -153,6 +158,7 @@ void ClearInputState() {
     g_independentMovement = {};
     g_menuMovement = {};
     ++g_menuEpoch;
+    ++g_independentEpoch;
     ReleaseSRWLockExclusive(&g_routeLock);
 }
 
@@ -171,10 +177,13 @@ void ProcessRawMouse(const RAWMOUSE& mouse) {
         if (MenuMovementEnabled()) SyncRouteLocked();
         if (InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
             GetForegroundWindow() == g_window) {
-            POINT& total = g_menuRoute ? g_menuMovement : g_gameMovement;
-            total.x = static_cast<LONG>(uint32_t(total.x) + uint32_t(mouse.lLastX));
-            total.y = static_cast<LONG>(uint32_t(total.y) + uint32_t(mouse.lLastY));
+            if (g_menuRoute || !g_gameplayBlocked) {
+                POINT& total = g_menuRoute ? g_menuMovement : g_gameMovement;
+                total.x = static_cast<LONG>(uint32_t(total.x) + uint32_t(mouse.lLastX));
+                total.y = static_cast<LONG>(uint32_t(total.y) + uint32_t(mouse.lLastY));
+            }
             if (g_independentMovementEnabled && !g_menuRoute &&
+                !g_gameplayBlocked &&
                 !*reinterpret_cast<const volatile int*>(kMenuInitialized)) {
                 g_independentMovement.x = static_cast<LONG>(
                     uint32_t(g_independentMovement.x) + uint32_t(mouse.lLastX));
@@ -289,6 +298,7 @@ void EnsureInitialized() {
 extern "C" void __cdecl RawPollMouseInput() {
     InterlockedIncrement(&g_pollSerial);
     EnsureInitialized();
+    GameplayMovementBlocked();
     if (InterlockedCompareExchange(&g_backendState, kInactive, kInactive) != kActive) {
         if (g_window == nullptr ||
             InterlockedCompareExchange(&g_activatedOnce, 0, 0) == 0) {
@@ -419,6 +429,28 @@ bool TryConsumeMenuMovement(LONG* x, LONG* y, uint32_t* epoch) {
     ReleaseSRWLockExclusive(&g_routeLock);
     return active;
 }
+void EnableGameplayBlockCheck() {
+    g_checkGameplayBlock = true;
+}
+
+bool GameplayMovementBlocked() {
+    if (!g_checkGameplayBlock) return false;
+    // The native command dispatcher uses this predicate for both the host's
+    // countdown and the client's waiting state.
+    const bool blocked = reinterpret_cast<int(__cdecl*)()>(kNativeGameplayBlocked)() != 0;
+    AcquireSRWLockExclusive(&g_routeLock);
+    const bool discard = blocked || g_gameplayBlocked;
+    if (discard) {
+        g_gameMovement = {};
+        g_independentMovement = {};
+    }
+    if (blocked && !g_gameplayBlocked) ++g_independentEpoch;
+    g_gameplayBlocked = blocked;
+    ReleaseSRWLockExclusive(&g_routeLock);
+    if (discard) ClearNativeSmoothing();
+    return blocked;
+}
+
 void EnableIndependentMovement() {
     AcquireSRWLockExclusive(&g_routeLock);
     g_independentMovementEnabled = true;
@@ -434,7 +466,7 @@ bool ConsumeIndependentMovement(POINT& movement, uint32_t& epoch) {
         GetForegroundWindow() == g_window;
     movement = g_independentMovement;
     g_independentMovement = {};
-    epoch = g_menuEpoch;
+    epoch = g_independentEpoch;
     ReleaseSRWLockExclusive(&g_routeLock);
     return active;
 }
