@@ -27,14 +27,14 @@ constexpr unsigned char kExpectedPollBytes[] = {
 constexpr size_t kDetourSize = sizeof(kExpectedPollBytes);
 using PollMouseInputFn = void(__cdecl*)();
 
-volatile LONG g_accumX = 0;
-volatile LONG g_accumY = 0;
 // The same raw-input producer routes each packet to exactly one consumer.
 constexpr uintptr_t kMenuInitialized = 0x00A3470C;
 volatile LONG g_menuEnabled = 0;
 SRWLOCK g_routeLock = SRWLOCK_INIT;
+// Both totals are published, sampled, and cleared as X/Y pairs under g_routeLock.
+POINT g_gameMovement = {};
+POINT g_menuMovement = {};
 bool g_menuRoute = false;
-LONG g_menuX = 0, g_menuY = 0;
 uint32_t g_menuEpoch = 0;
 
 bool MenuMovementEnabled() {
@@ -46,10 +46,9 @@ void SyncRouteLocked() {
     const bool menu = *reinterpret_cast<const volatile int*>(kMenuInitialized) != 0;
     if (menu == g_menuRoute) return;
     g_menuRoute = menu;
-    g_menuX = g_menuY = 0;
+    g_menuMovement = {};
     ++g_menuEpoch;
-    InterlockedExchange(&g_accumX, 0);
-    InterlockedExchange(&g_accumY, 0);
+    g_gameMovement = {};
 }
 enum BackendState : LONG { kInactive = 0, kRecoveryPending = 1, kActive = 2 };
 volatile LONG g_backendState = kInactive;
@@ -146,9 +145,8 @@ bool WindowHasInputFocus() {
 
 void ClearInputState() {
     AcquireSRWLockExclusive(&g_routeLock);
-    InterlockedExchange(&g_accumX, 0);
-    InterlockedExchange(&g_accumY, 0);
-    g_menuX = g_menuY = 0;
+    g_gameMovement = {};
+    g_menuMovement = {};
     ++g_menuEpoch;
     ReleaseSRWLockExclusive(&g_routeLock);
 }
@@ -164,24 +162,15 @@ void ProcessRawMouse(const RAWMOUSE& mouse) {
     if ((mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 &&
         (mouse.lLastX != 0 || mouse.lLastY != 0) &&
         InterlockedExchange(&g_dropNextMovement, 0) == 0) {
-        if (MenuMovementEnabled()) {
-            AcquireSRWLockExclusive(&g_routeLock);
-            SyncRouteLocked();
-            if (InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
-                GetForegroundWindow() == g_window) {
-                if (g_menuRoute) {
-                    g_menuX = static_cast<LONG>(uint32_t(g_menuX) + uint32_t(mouse.lLastX));
-                    g_menuY = static_cast<LONG>(uint32_t(g_menuY) + uint32_t(mouse.lLastY));
-                } else {
-                    InterlockedExchangeAdd(&g_accumX, mouse.lLastX);
-                    InterlockedExchangeAdd(&g_accumY, mouse.lLastY);
-                }
-            }
-            ReleaseSRWLockExclusive(&g_routeLock);
-        } else {
-            InterlockedExchangeAdd(&g_accumX, mouse.lLastX);
-            InterlockedExchangeAdd(&g_accumY, mouse.lLastY);
+        AcquireSRWLockExclusive(&g_routeLock);
+        if (MenuMovementEnabled()) SyncRouteLocked();
+        if (InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
+            GetForegroundWindow() == g_window) {
+            POINT& total = g_menuRoute ? g_menuMovement : g_gameMovement;
+            total.x = static_cast<LONG>(uint32_t(total.x) + uint32_t(mouse.lLastX));
+            total.y = static_cast<LONG>(uint32_t(total.y) + uint32_t(mouse.lLastY));
         }
+        ReleaseSRWLockExclusive(&g_routeLock);
     }
 }
 
@@ -311,16 +300,13 @@ extern "C" void __cdecl RawPollMouseInput() {
             InterlockedExchange64(&g_pollIntervalCounter, measuredInterval);
         }
     }
-    const bool menuEnabled = MenuMovementEnabled();
-    if (menuEnabled) {
-        AcquireSRWLockExclusive(&g_routeLock);
-        SyncRouteLocked();
-    }
-    const LONG x = InterlockedExchange(&g_accumX, 0);
-    const LONG y = InterlockedExchange(&g_accumY, 0);
-    if (menuEnabled) ReleaseSRWLockExclusive(&g_routeLock);
-    *reinterpret_cast<volatile LONG*>(kRelativeX) = x;
-    *reinterpret_cast<volatile LONG*>(kRelativeY) = y;
+    AcquireSRWLockExclusive(&g_routeLock);
+    if (MenuMovementEnabled()) SyncRouteLocked();
+    const POINT movement = g_gameMovement;
+    g_gameMovement = {};
+    ReleaseSRWLockExclusive(&g_routeLock);
+    *reinterpret_cast<volatile LONG*>(kRelativeX) = movement.x;
+    *reinterpret_cast<volatile LONG*>(kRelativeY) = movement.y;
 }
 
 bool WriteDetour() {
@@ -415,8 +401,8 @@ bool TryConsumeMenuMovement(LONG* x, LONG* y, uint32_t* epoch) {
         InterlockedCompareExchange(&g_backendState, kInactive, kInactive) == kActive &&
         GetForegroundWindow() == g_window;
     if (active) {
-        *x = g_menuX; *y = g_menuY; *epoch = g_menuEpoch;
-        g_menuX = g_menuY = 0;
+        *x = g_menuMovement.x; *y = g_menuMovement.y; *epoch = g_menuEpoch;
+        g_menuMovement = {};
     }
     ReleaseSRWLockExclusive(&g_routeLock);
     return active;
@@ -428,8 +414,9 @@ bool GetProjectedNativeMovement(LONG* x, LONG* y) {
     }
     int divisor = *reinterpret_cast<const volatile int*>(kMouseSubsteps);
     if (divisor <= 0) divisor = 1;
-    const LONG pendingX = InterlockedCompareExchange(&g_accumX, 0, 0);
-    const LONG pendingY = InterlockedCompareExchange(&g_accumY, 0, 0);
+    AcquireSRWLockShared(&g_routeLock);
+    const POINT pending = g_gameMovement;
+    ReleaseSRWLockShared(&g_routeLock);
     uint32_t phase = 0x10000U;
     const LONG64 lastPoll = InterlockedCompareExchange64(&g_lastPollCounter, 0, 0);
     LONG64 interval = InterlockedCompareExchange64(&g_pollIntervalCounter, 0, 0);
@@ -442,9 +429,9 @@ bool GetProjectedNativeMovement(LONG* x, LONG* y) {
         }
     }
     *x = ProjectPresentationAxis(
-        pendingX, *reinterpret_cast<const volatile LONG*>(kPreviousXTerm), divisor, phase);
+        pending.x, *reinterpret_cast<const volatile LONG*>(kPreviousXTerm), divisor, phase);
     *y = ProjectPresentationAxis(
-        pendingY, *reinterpret_cast<const volatile LONG*>(kPreviousYTerm), divisor, phase);
+        pending.y, *reinterpret_cast<const volatile LONG*>(kPreviousYTerm), divisor, phase);
     return true;
 }
 bool TryGetSimulationSerial(uint32_t& serial) {
