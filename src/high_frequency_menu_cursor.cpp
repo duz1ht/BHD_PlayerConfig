@@ -1,4 +1,5 @@
 #include "high_frequency_menu_cursor.h"
+#include "hud_aspect_ratio.h"
 #include "high_frequency_menu_cursor_math.h"
 #include "raw_input.h"
 #include "game_window.h"
@@ -104,6 +105,10 @@ bool Refresh(POINT& point) {
     }
     bool raw = false;
     if (!Sample(window, point, raw)) return false;
+    // Sample and OS warping remain in physical client coordinates. Only
+    // the final engine mouse/cursor projection uses the active GUI canvas.
+    const auto canvas=hud_aspect_ratio::ActiveGuiCanvas();
+    hud_aspect_ratio::LocalPoint(canvas,point.x,point.y);
     At<int>(kMouseX) = point.x;
     At<int>(kMouseY) = point.y;
     return true;

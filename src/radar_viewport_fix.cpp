@@ -1,4 +1,5 @@
 #include "radar_viewport_fix.h"
+#include "hud_aspect_ratio.h"
 #include <windows.h>
 #include <cstring>
 
@@ -13,12 +14,22 @@ using DrawIndexedFn=int(__cdecl*)(int,const Vertex*,int,const uint16_t*,int);
 using ClipFn=int(__cdecl*)(Vertex*,int*,uint16_t*,uint16_t*,int);
 using SetViewportFn=int(__stdcall*)(void*,const void*);
 thread_local bool active=false;
+bool clipEnabled=false;
+struct Viewport { uint32_t x,y,width,height; float minZ,maxZ; };
+static_assert(sizeof(Viewport)==24);
 
-int __stdcall Begin(void*,const void*) {
-    // All radar vertices are already in screen coordinates. Keep the main
-    // viewport; the native rectangular and circular depth masks stay intact.
-    active=true;
-    return 0;
+int __stdcall Begin(void* device,const void* viewport) {
+    // The independent radar clipping fix keeps the main physical viewport.
+    active=clipEnabled;
+    if (clipEnabled) return 0;
+    auto** table=*reinterpret_cast<void***>(device);
+    auto set=reinterpret_cast<SetViewportFn>(table[40]);
+    const auto c=hud_aspect_ratio::ActiveCanvas();
+    if ((!c.left && !c.top) || !viewport) return set(device,viewport);
+    auto translated=*static_cast<const Viewport*>(viewport);
+    translated.x+=c.left;
+    translated.y+=c.top;
+    return set(device,&translated);
 }
 int __stdcall End(void* device,const void* viewport) {
     active=false;
@@ -85,8 +96,8 @@ int __cdecl ClipMedic(int kind,const Vertex* vertices,int vertexCount,const uint
 struct Patch {uintptr_t site;unsigned size;unsigned char expected[6];uintptr_t replacement;};
 }
 
-bool Install(bool enabled) {
-    if (!enabled) return true;
+bool Install(bool enabled,bool preserveAspect) {
+    if (!enabled && !preserveAspect) return true;
     if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=kBase) return false;
     const auto draw=reinterpret_cast<uintptr_t>(&ClipDraw);
     const Patch patches[]={
@@ -103,16 +114,21 @@ bool Install(bool enabled) {
         {0x00509DED,5,{0xe8,0xde,0x02,0x0a,0},draw},
         {0x0050B964,5,{0xe8,0xb7,0xe9,0x09,0},reinterpret_cast<uintptr_t>(&ClipMedic)}
     };
-    for (const auto& p:patches)
+    constexpr unsigned capacity=sizeof(patches)/sizeof(patches[0]);
+    const unsigned count=enabled?capacity:2;
+    for (unsigned i=0;i<count;++i) {
+        const auto& p=patches[i];
         if (std::memcmp(reinterpret_cast<const void*>(p.site),p.expected,p.size)) return false;
-    constexpr unsigned count=sizeof(patches)/sizeof(patches[0]);
-    DWORD old[count]{};
+    }
+    DWORD old[capacity]{};
     unsigned ready=0;
     for (;ready<count;++ready)
         if (!VirtualProtect(reinterpret_cast<void*>(patches[ready].site),patches[ready].size,PAGE_EXECUTE_READWRITE,&old[ready])) break;
     const bool installed=ready==count;
     if (installed) {
-        for (const auto& p:patches) {
+        clipEnabled=enabled;
+        for (unsigned i=0;i<count;++i) {
+            const auto& p=patches[i];
             unsigned char bytes[6]={0xe8,0,0,0,0,0x90};
             const uint32_t offset=uint32_t(p.replacement-(p.site+5));
             std::memcpy(bytes+1,&offset,4);

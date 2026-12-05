@@ -22,7 +22,7 @@ Game directory/
 
 The configurator always reads and writes `bhd_player_config.ini` beside its own executable. The DLL reads that same filename from the game directory. Keep the DLL, configurator and INI together. The INI file is optional; if it is missing, the DLL uses the default values shown below. The configurator can create it by clicking **Save**. You can also edit it manually, using `1` to enable an option and `0` to disable it.
 
-The application includes **Settings**, **Crosshair**, and **HUD** tabs. Settings contains the boolean DLL options. Crosshair provides style and color selectors for 80 generated crosshairs and a 16:9 preview. HUD selects one of the four layout modes.
+The application includes **Settings**, **Crosshair**, and **HUD** tabs. Settings contains the boolean DLL options. Apply is enabled only when settings differ from the loaded or last applied values; Defaults selects the project defaults without saving. Crosshair provides style and color selectors for 80 generated crosshairs and a 16:9 preview. The HUD tab selects the native stretched HUD or a centered proportional 4:3 HUD canvas. Apply saves the selection; restart the game.
 
 The Crosshair tab works directly with `coma20mm.tga` inside `localres.pff`, which must be beside `BHD Player Config.exe`. **Load Current Crosshair** reads the current image from the archive and recognizes matching generated choices; other images appear as a custom/current crosshair. Applying a choice rebuilds a temporary PFF beside the original, verifies the replacement and then replaces `localres.pff`; it does not create a separate TGA or installer. Close the game before applying so it is not holding the archive open. The configurator supports the BHD PFF3 layout with 36-byte entry records and preserves the other archive entries and trailing data.
 
@@ -40,6 +40,12 @@ that patch the same game code still require compatibility testing. Only one
 
 | Option | Default | Description |
 | --- | :---: | --- |
+| `PixelPerfectCrosshair` | `1` | Draws the crosshair at its native texture dimensions. |
+| `RadarPSPLabels` | `1` | Shows Tactical Map letters on visible radar PSPs. |
+| `RadarPSPLabelsExtended` | `1` | Shows letters above the compass ring, with distant bearings at 70% opacity. Requires RadarPSPLabels. |
+| `RadarViewportFix` | `1` | Removes the FXAA border with software clipping, preserving the native circular radar mask. |
+| `FriendlyTagsCrosshairFade` | `1` | Reduces friendly tag opacity near the crosshair (32 to 96 pixels at 1080p), respecting native distance fading. |
+| `HUDAspectMode` | `5` | 5 adaptive (exact game resolution); 0 original stretched; 1 centered 4:3; 2 fixed 16:9; 3 fixed 21:9; 4 fixed 32:9. Lateral HUD groups are anchored within the selected ratio while overlay windows remain centered. Existing numeric values are unchanged; the legacy PreserveHUDAspectRatio setting is read when HUDAspectMode is absent. |
 | `UseCorrectAspectFOV` | `1` | Corrects the field of view for internal render resolutions wider than 4:3 without changing zoom, scopes, or special cameras. |
 | `MouseScalingFix` | `1` | Fixes rounding of small mouse movements, especially noticeable when using scoped weapons. |
 | `MousescaleFix` | `1` | Makes a bare `mousescale` query safe and preserves `mousescale N` changes across mission loads. |
@@ -53,7 +59,6 @@ that patch the same game code still require compatibility testing. Only one
 | --- | :---: | --- |
 | `BorderlessFullscreen` | `1` | Runs the game in a borderless window that covers the entire monitor. |
 | `ForceDesktopResolution` | `1` | With `BorderlessFullscreen=1`, uses the monitor resolution as the internal render resolution. At `0`, the resolution selected in the game is stretched to fill the screen. Has no effect when borderless mode is disabled. |
-| `HUDLayoutMode` | `1` | Applies to the HUD and in-game menus/windows (Armory, G briefing/objectives, F1 shortcuts, K players/kill list). `0`: original scaling; `1`: original scaling with native-size crosshair; `2`: centered 4:3 HUD and windows; `3`: widescreen-anchored HUD groups with centered 4:3 windows. The compact player/team counter stays anchored to the right edge in modes 2/3. Modes 1-3 keep the crosshair at its native pixel size. |
 | `AllowHighResolutionFonts` | `1` | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
 | `RawMouseInput` | `1` | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
 | `HighFrequencyMenuCursor` | `1` | Updates the front-end menu cursor before each rendered frame. With RawMouseInput enabled and active, consumes isolated raw deltas at one client pixel per count; otherwise samples the Windows cursor. Native button handling and menu tick/animation frequency are retained. Best used with UnlockMenusFPS=1. Experimental; live focus/click validation pending. |
@@ -61,9 +66,8 @@ that patch the same game code still require compatibility testing. Only one
 | `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual position lag. |
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or both `HighFrequencyCamera=1` and `RawMouseInput=1`. |
-| `RadarPSPLabels` | `1` | Shows the Tactical Map letters centered on visible PSP icons in the rotating radar, without changing icon visibility or the Tactical Map. |
-| `RadarPSPLabelsExtended` | `1` | Draws PSP letters above the compass ring. Letters crossing the radar boundary and distant PSP bearings appear at 70% opacity; distant labels are placed on the circumference. Requires `RadarPSPLabels=1`. |
-| `RadarViewportFix` | `1` | Keeps the main viewport during radar rendering and clips radar geometry in software, eliminating the rectangular border seen with driver FXAA. Preserves the native circular mask and clips the indexed medic cross as well. |
+| `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
+| `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
 | `ParticleVertexWriteOnlyFix` | `0` | Experimental: computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
@@ -147,7 +151,6 @@ and networking remain native.
 BorderlessFullscreen=1
 ForceDesktopResolution=1
 UseCorrectAspectFOV=1
-HUDLayoutMode=1
 AllowHighResolutionFonts=1
 RawMouseInput=1
 HighFrequencyCamera=1
@@ -204,6 +207,23 @@ An executable with different startup call sites needs explicit compatibility
 support before these patches can initialize. No executable modification is
 required for the supported version, which imports `WINMM.dll` directly.
 
+
+### Particle batching optimization (experimental)
+
+Set `ParticleBatchingOptimization=1` in `[PatchGroups]` or use Graphics & Performance.
+Stage 1 replaces the pointer-only material comparison in all three native particle
+quad builders (0x00554BA4, 0x0055ACF1, 0x0055B7AE). Consecutive distinct
+particle material descriptors are treated as equivalent only when their original
+mode and non-null renderer material pointer match. The original draw order,
+particle geometry, texture selection and native sort are retained. Debug bounds
+rendering, null materials and non-equivalent materials use the native path.
+No changes are made to the vertex transform hooks. This stage does not yet
+cache DirectX states or decouple buffer locks from actual material changes.
+For diagnostics, set `ParticleBatchingTelemetry=1` before starting the game.
+It exposes a process-local named mapping `Local\BHDParticleBatching_<pid>`
+with five little-endian 32-bit fields: magic (0x31425450), version (1),
+candidates, merged and rejected. Counts include only pointer-different comparisons.
+Telemetry is off by default. In-game performance and visual validation remain pending.
 
 ### Particle depth sort optimization (experimental)
 
@@ -277,3 +297,15 @@ Direct changes between movement directions, stance changes, rolls and jumps
 retain the existing behavior. Setting this
 option to 0 restores the previous blend-fix behavior. It has no effect when
 `SmoothAnimationBlendInterruptions=0`.
+
+
+### Particle buffer upload optimization (experimental)
+
+`ParticleBufferUploadOptimization=1` replaces the buffer acquisition and material-switch callsites only during the two native sorted particle projection passes. Original quad builders and the existing depth sort still produce the geometry. CPU staging collects native absolute vertex/index ranges and an ordered sequence of material changes and draws. At the end of each pass or before recycling the 10,000-quad ring, the accumulated range is uploaded with one discard lock/unlock per buffer; native material application and draw state are replayed in the original order. No texture regrouping, particle removal or draw sorting is introduced. Zero-quad flush state changes are retained. Unknown emitter types, debug bounds, unsupported layout and inactive sessions use the native path. A failed bulk upload retries individual draw ranges; unsuccessful retries cannot safely submit geometry. The optional `ParticleBufferUploadTelemetry=1` exposes a named mapping Local\BHDParticleBufferUpload_<pid> (8 little-endian 32-bit fields: magic 0x31554250, version 1, optimized projections, native fallbacks, successful uploads, draws, zero-quad flushes, failed bulk uploads). Disable telemetry for clean performance comparisons. The experimental path has passed mocked Direct3D call-order and byte-copy tests, not yet a live driver or visual benchmark.
+
+
+### Aimpoint
+The Aimpoint tab customizes the CAR15 and CAR15/M203 sight reticle, separately from the standard crosshair. Select 1-3 available slots, then choose Original or a custom Dot, Circle, Cross, Diamond, Square or Triangle. Custom shapes support independent Shape Color and Glow Color (RGB), glow intensity (0-100%), glow size (0-64 logical pixels of halo reach), and reticle size (0.5-24.0 logical pixels in 0.1 px steps; arrow keys move by one step). Original always renders the stock texture and disables all visual customization controls; previous custom values are retained when switching back to a custom shape. The native Aimpoint Brightness binding cycles the available slots. The original sight body, glass and textures are retained; G36 remains native. Apply writes the [Aimpoint] section of the INI; restart the game. The preview composites the original sight artwork over the Crosshair background and approximates the native additive/multiply blending.
+
+### Sight aspect ratio correction
+SightAspectRatioCorrection (default 1) preserves the 4:3-authored proportions and centered alignment of weapon sight layers (including iron sights, native and custom Aimpoints, glow and optical housings) and the procedural telescopic scope opening and reticle. It does not change PixelPerfectCrosshair, HUD aspect ratio, camera FOV or binocular/night-vision fullscreen effects. Custom Aimpoint textures retain their selected logical dimensions; disabling the option restores the native separate horizontal/vertical scaling. Native 4:3 textured sight coordinates are unchanged. The outer scope mask retains its native coverage.

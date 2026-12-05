@@ -2,3 +2,7 @@
 
 IDI_APP_ICON ICON "../assets/bhd_player_config.ico"
 IDR_CROSSHAIR_PREVIEW RCDATA "../assets/crosshair_background_1280x720.jpg"
+
+IDR_AIMPOINT_BODY RCDATA "../assets/aimpoint_car15aim.tga"
+IDR_AIMPOINT_GLASS RCDATA "../assets/aimpoint_car15gls.tga"
+IDR_AIMPOINT_DOT RCDATA "../assets/aimpoint_reddot1.tga"

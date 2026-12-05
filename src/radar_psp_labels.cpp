@@ -1,4 +1,5 @@
 #include "radar_psp_labels.h"
+#include "hud_aspect_ratio.h"
 #include <windows.h>
 #include <cstdint>
 #include <cstring>
@@ -167,6 +168,7 @@ void __cdecl RestoreClip(const void* rect) {
 }
 
 void __cdecl AfterCompass(int left,int top,int right,int bottom) {
+    hud_aspect_ratio::ScopedAnchor anchor(left);
     Fn<CompassFn>(0x005091E0)(left,top,right,bottom);
     DrawLabels(true);
 }

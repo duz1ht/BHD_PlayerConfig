@@ -23,10 +23,15 @@
 #include "audio_volume_fix.h"
 #include "particle_vertex_write_fix.h"
 #include "particle_depth_sort.h"
-#include "radar_psp_labels.h"
-#include "radar_viewport_fix.h"
+#include "particle_batching.h"
+#include "particle_buffer_upload.h"
 #include "allow_high_resolution_fonts.h"
-#include "hud_layout.h"
+#include "hud_aspect_ratio.h"
+#include "aimpoint.h"
+#include "pixel_perfect_crosshair.h"
+#include "radar_viewport_fix.h"
+#include "radar_psp_labels.h"
+#include "friendly_tags_crosshair_fade.h"
 
 namespace {
 constexpr uintptr_t kImageBase = 0x400000;
@@ -60,10 +65,18 @@ struct PatchConfig {
     bool audioVolumeFix = true;
     bool particleVertexWriteOnlyFix = false;
     bool particleDepthSortOptimization = true;
+    bool particleBatchingOptimization = true;
+    bool particleBatchingTelemetry = false;
+    bool particleBufferUploadOptimization = true;
+    bool particleBufferUploadTelemetry = false;
     bool unlockMenusFPS = true;
+    hud_aspect_ratio::Mode hudAspectMode = hud_aspect_ratio::DefaultMode;
+    bool pixelPerfectCrosshair = true;
+    bool sightAspectRatioCorrection = true;
+    bool radarViewportFix = true;
     bool radarPSPLabels = true;
     bool radarPSPLabelsExtended = true;
-    bool radarViewportFix = true;
+    bool friendlyTagsCrosshairFade = true;
     bool adaptiveBlendDuration = true;
     bool preserveNativeMovementTaps = true;
     bool remotePlayerInterpolation = true;
@@ -71,7 +84,6 @@ struct PatchConfig {
     bool borderlessFullscreen = true;
     bool forceDesktopResolution = true;
     bool allowHighResolutionFonts = true;
-    int hudLayoutMode = 1;
 };
 
 struct ByteSpan {
@@ -279,10 +291,6 @@ bool BoolFromIni(const wchar_t* path, const wchar_t* key, bool defaultValue) {
     return GetPrivateProfileIntW(L"PatchGroups", key, defaultValue ? 1 : 0, path) != 0;
 }
 
-int IntFromIni(const wchar_t* path, const wchar_t* key, int defaultValue) {
-    return GetPrivateProfileIntW(L"PatchGroups", key, defaultValue, path);
-}
-
 void BuildIniPath(wchar_t* iniPath, DWORD size) {
     iniPath[0] = L'\0';
     const DWORD length = GetModuleFileNameW(nullptr, iniPath, size);
@@ -322,12 +330,22 @@ PatchConfig LoadPatchConfig() {
     config.highFrequencyViewmodel = BoolFromIni(
         iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
     config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
-    config.radarPSPLabels = BoolFromIni(iniPath, L"RadarPSPLabels", config.radarPSPLabels);
-    config.radarPSPLabelsExtended = BoolFromIni(iniPath, L"RadarPSPLabelsExtended", config.radarPSPLabelsExtended);
-    config.radarViewportFix = BoolFromIni(iniPath, L"RadarViewportFix", config.radarViewportFix);
     config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
     config.particleVertexWriteOnlyFix = BoolFromIni(iniPath, L"ParticleVertexWriteOnlyFix", config.particleVertexWriteOnlyFix);
     config.particleDepthSortOptimization = BoolFromIni(iniPath, L"ParticleDepthSortOptimization", config.particleDepthSortOptimization);
+    config.particleBatchingOptimization = BoolFromIni(iniPath, L"ParticleBatchingOptimization", config.particleBatchingOptimization);
+    config.particleBatchingTelemetry = BoolFromIni(iniPath, L"ParticleBatchingTelemetry", config.particleBatchingTelemetry);
+    config.particleBufferUploadOptimization = BoolFromIni(iniPath, L"ParticleBufferUploadOptimization", config.particleBufferUploadOptimization);
+    config.particleBufferUploadTelemetry = BoolFromIni(iniPath, L"ParticleBufferUploadTelemetry", config.particleBufferUploadTelemetry);
+    config.hudAspectMode = hud_aspect_ratio::ResolveMode(
+        static_cast<int>(GetPrivateProfileIntW(L"PatchGroups", L"HUDAspectMode", -1, iniPath)),
+        static_cast<int>(GetPrivateProfileIntW(L"PatchGroups", L"PreserveHUDAspectRatio", -1, iniPath)));
+    config.pixelPerfectCrosshair = BoolFromIni(iniPath, L"PixelPerfectCrosshair", config.pixelPerfectCrosshair);
+    config.sightAspectRatioCorrection = BoolFromIni(iniPath, L"SightAspectRatioCorrection", config.sightAspectRatioCorrection);
+    config.radarViewportFix = BoolFromIni(iniPath, L"RadarViewportFix", config.radarViewportFix);
+    config.radarPSPLabels = BoolFromIni(iniPath, L"RadarPSPLabels", config.radarPSPLabels);
+    config.radarPSPLabelsExtended = BoolFromIni(iniPath, L"RadarPSPLabelsExtended", config.radarPSPLabelsExtended);
+    config.friendlyTagsCrosshairFade = BoolFromIni(iniPath, L"FriendlyTagsCrosshairFade", config.friendlyTagsCrosshairFade);
     config.unlockMenusFPS = BoolFromIni(iniPath, L"UnlockMenusFPS", config.unlockMenusFPS);
     config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
     config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
@@ -341,9 +359,6 @@ PatchConfig LoadPatchConfig() {
         BoolFromIni(iniPath, L"ForceDesktopResolution", config.forceDesktopResolution);
     config.allowHighResolutionFonts =
         BoolFromIni(iniPath, L"AllowHighResolutionFonts", config.allowHighResolutionFonts);
-    const int legacyCrosshair = BoolFromIni(iniPath, L"PixelPerfectCrosshair", true) ? 1 : 0;
-    config.hudLayoutMode = IntFromIni(iniPath, L"HUDLayoutMode", legacyCrosshair);
-    if (config.hudLayoutMode < 0 || config.hudLayoutMode > 3) config.hudLayoutMode = 1;
     return config;
 }
 
@@ -363,18 +378,25 @@ void ApplyBhdPatches() {
         };
         ApplyPatch(patch);
     }
+    const bool hudAspectInstalled = hud_aspect_ratio::Install(config.hudAspectMode);
+    wchar_t aimpointIni[MAX_PATH]{};
+    BuildIniPath(aimpointIni, MAX_PATH);
+    aimpoint::Install(aimpoint::Load(aimpointIni),config.sightAspectRatioCorrection);
+    pixel_perfect_crosshair::Install(config.pixelPerfectCrosshair);
+    radar_psp_labels::Install(config.radarPSPLabels, config.radarPSPLabelsExtended);
+    radar_viewport_fix::Install(config.radarViewportFix, hudAspectInstalled);
+    friendly_tags_crosshair_fade::Install(config.friendlyTagsCrosshairFade);
     audio_volume_fix::Install(config.audioVolumeFix);
     particle_vertex_write_fix::Install(config.particleVertexWriteOnlyFix);
     particle_depth_sort::Install(config.particleDepthSortOptimization);
+    particle_batching::Install(config.particleBatchingOptimization, config.particleBatchingTelemetry);
+    particle_buffer_upload::Install(config.particleBufferUploadOptimization, config.particleBufferUploadTelemetry);
     animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,
                                          config.remotePlayerAnimationInterpolation);
     mousescale_fix::Install(config.mousescaleFix);
     allow_high_resolution_fonts::Install(config.allowHighResolutionFonts);
-    hud_layout::Install(config.hudLayoutMode);
-    radar_psp_labels::Install(config.radarPSPLabels, config.radarPSPLabelsExtended);
-    radar_viewport_fix::Install(config.radarViewportFix);
     const bool borderlessInitialized =
         borderless_fullscreen::Initialize(config.borderlessFullscreen,
                                           config.forceDesktopResolution);

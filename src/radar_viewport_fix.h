@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 namespace radar_viewport_fix {
-bool Install(bool enabled);
+bool Install(bool enabled,bool preserveAspect=false);
 struct Bounds { float left, top, right, bottom; };
 struct Vertex {
     float x,y,z,rhw;

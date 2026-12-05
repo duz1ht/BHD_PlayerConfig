@@ -9,10 +9,10 @@ add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window
     src/camera_position.cpp src/camera_position_math.cpp
     src/high_frequency_viewmodel.cpp src/high_frequency_viewmodel_math.cpp
     src/remote_player_interpolation.cpp
-    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/particle_depth_sort.cpp src/radar_psp_labels.cpp src/radar_viewport_fix.cpp
-    src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp
-    src/hud_layout.cpp src/hud_layout_math.cpp src/hud_overlays.cpp
+    src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/particle_depth_sort.cpp src/particle_batching.cpp src/particle_buffer_upload.cpp
+    src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp src/hud_aspect_ratio.cpp src/aimpoint.cpp src/aimpoint_config.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
+    src/radar_psp_labels.cpp src/radar_viewport_fix.cpp src/friendly_tags_crosshair_fade.cpp
     src/winmm.def)
 target_compile_features(winmm PRIVATE cxx_std_17)
 
@@ -35,14 +35,15 @@ target_link_libraries(winmm PRIVATE shlwapi)
 add_executable(bhd_player_config WIN32
     src/player_config.cpp
     src/crosshair_editor.cpp
-    src/hud_editor.cpp
+    src/aimpoint_editor.cpp
+    src/aimpoint_config.cpp
     src/crosshair_presets.cpp
     src/crosshair_tga.cpp
     src/pff_archive.cpp
     src/player_config.rc)
 target_compile_features(bhd_player_config PRIVATE cxx_std_17)
 target_compile_definitions(bhd_player_config PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(bhd_player_config PRIVATE comctl32 shlwapi gdiplus msimg32)
+target_link_libraries(bhd_player_config PRIVATE comctl32 shlwapi gdiplus msimg32 comdlg32)
 set_target_properties(bhd_player_config PROPERTIES OUTPUT_NAME "BHD Player Config")
 
 # Multi-configuration generators place binaries in Release/Debug subfolders.
@@ -53,9 +54,44 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(sight_aspect_ratio_test tests/sight_aspect_ratio_test.cpp)
+    target_include_directories(sight_aspect_ratio_test PRIVATE src)
+    target_compile_features(sight_aspect_ratio_test PRIVATE cxx_std_17)
+    add_test(NAME sight_aspect_ratio COMMAND sight_aspect_ratio_test)
+    add_executable(aimpoint_test tests/aimpoint_test.cpp src/aimpoint_config.cpp)
+    target_include_directories(aimpoint_test PRIVATE src)
+    target_compile_features(aimpoint_test PRIVATE cxx_std_17)
+    target_compile_definitions(aimpoint_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME aimpoint COMMAND aimpoint_test)
+    add_executable(radar_viewport_fix_test tests/radar_viewport_fix_test.cpp)
+    target_compile_features(radar_viewport_fix_test PRIVATE cxx_std_17)
+    add_test(NAME radar_viewport_fix COMMAND radar_viewport_fix_test)
+    add_executable(radar_psp_labels_test tests/radar_psp_labels_test.cpp)
+    target_compile_features(radar_psp_labels_test PRIVATE cxx_std_17)
+    add_test(NAME radar_psp_labels COMMAND radar_psp_labels_test)
+    add_executable(pixel_perfect_crosshair_math_test tests/pixel_perfect_crosshair_math_test.cpp src/pixel_perfect_crosshair_math.cpp)
+    target_include_directories(pixel_perfect_crosshair_math_test PRIVATE src)
+    target_compile_features(pixel_perfect_crosshair_math_test PRIVATE cxx_std_17)
+    add_test(NAME pixel_perfect_crosshair_math COMMAND pixel_perfect_crosshair_math_test)
+    add_executable(friendly_tags_crosshair_fade_test tests/friendly_tags_crosshair_fade_test.cpp)
+    target_include_directories(friendly_tags_crosshair_fade_test PRIVATE src)
+    target_compile_features(friendly_tags_crosshair_fade_test PRIVATE cxx_std_17)
+    add_test(NAME friendly_tags_crosshair_fade COMMAND friendly_tags_crosshair_fade_test)
+    add_executable(hud_aspect_ratio_test tests/hud_aspect_ratio_test.cpp)
+    target_include_directories(hud_aspect_ratio_test PRIVATE src)
+    target_compile_features(hud_aspect_ratio_test PRIVATE cxx_std_17)
+    add_test(NAME hud_aspect_ratio COMMAND hud_aspect_ratio_test)
     add_executable(high_frequency_menu_cursor_test tests/high_frequency_menu_cursor_test.cpp)
     target_compile_features(high_frequency_menu_cursor_test PRIVATE cxx_std_17)
     add_test(NAME high_frequency_menu_cursor COMMAND high_frequency_menu_cursor_test)
+    add_executable(particle_buffer_upload_test tests/particle_buffer_upload_test.cpp)
+    target_compile_features(particle_buffer_upload_test PRIVATE cxx_std_17)
+    target_compile_definitions(particle_buffer_upload_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME particle_buffer_upload COMMAND particle_buffer_upload_test)
+    add_executable(particle_batching_test tests/particle_batching_test.cpp)
+    target_compile_features(particle_batching_test PRIVATE cxx_std_17)
+    target_compile_definitions(particle_batching_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME particle_batching COMMAND particle_batching_test)
     add_executable(particle_depth_sort_test tests/particle_depth_sort_test.cpp)
     target_compile_features(particle_depth_sort_test PRIVATE cxx_std_17)
     target_compile_definitions(particle_depth_sort_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -63,12 +99,6 @@ if(BUILD_TESTING)
     add_executable(particle_vertex_write_fix_test tests/particle_vertex_write_fix_test.cpp)
     target_compile_features(particle_vertex_write_fix_test PRIVATE cxx_std_17)
     add_test(NAME particle_vertex_write_fix COMMAND particle_vertex_write_fix_test)
-    add_executable(radar_viewport_fix_test tests/radar_viewport_fix_test.cpp)
-    target_compile_features(radar_viewport_fix_test PRIVATE cxx_std_17)
-    add_test(NAME radar_viewport_fix COMMAND radar_viewport_fix_test)
-    add_executable(radar_psp_labels_test tests/radar_psp_labels_test.cpp)
-    target_compile_features(radar_psp_labels_test PRIVATE cxx_std_17)
-    add_test(NAME radar_psp_labels COMMAND radar_psp_labels_test)
     add_executable(audio_volume_fix_test tests/audio_volume_fix_test.cpp)
     target_compile_features(audio_volume_fix_test PRIVATE cxx_std_17)
     add_test(NAME audio_volume_fix COMMAND audio_volume_fix_test)
@@ -82,14 +112,6 @@ if(BUILD_TESTING)
     target_compile_definitions(cursor_clip_recovery_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     add_test(NAME cursor_clip_recovery COMMAND cursor_clip_recovery_test)
 
-    add_executable(hud_overlays_test tests/hud_overlays_test.cpp src/hud_layout_math.cpp)
-    target_include_directories(hud_overlays_test PRIVATE src)
-    target_compile_features(hud_overlays_test PRIVATE cxx_std_17)
-    target_compile_definitions(hud_overlays_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    add_test(NAME hud_overlays COMMAND hud_overlays_test)
-    foreach(mode signature rollback)
-        add_test(NAME hud_overlays_${mode} COMMAND hud_overlays_test ${mode})
-    endforeach()
     add_executable(mousescale_fix_test tests/mousescale_fix_test.cpp)
     target_compile_features(mousescale_fix_test PRIVATE cxx_std_17)
     target_compile_definitions(mousescale_fix_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -197,15 +219,4 @@ if(BUILD_TESTING)
     target_compile_features(crosshair_presets_test PRIVATE cxx_std_17)
     add_test(NAME crosshair_presets COMMAND crosshair_presets_test)
 
-    add_executable(pixel_perfect_crosshair_math_test
-        tests/pixel_perfect_crosshair_math_test.cpp
-        src/pixel_perfect_crosshair_math.cpp)
-    target_include_directories(pixel_perfect_crosshair_math_test PRIVATE src)
-    target_compile_features(pixel_perfect_crosshair_math_test PRIVATE cxx_std_17)
-    add_test(NAME pixel_perfect_crosshair_math COMMAND pixel_perfect_crosshair_math_test)
-
-    add_executable(hud_layout_math_test tests/hud_layout_math_test.cpp src/hud_layout_math.cpp)
-    target_include_directories(hud_layout_math_test PRIVATE src)
-    target_compile_features(hud_layout_math_test PRIVATE cxx_std_17)
-    add_test(NAME hud_layout_math COMMAND hud_layout_math_test)
 endif()
