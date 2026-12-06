@@ -23,6 +23,7 @@ constexpr int kDefaultsId = 103;
 constexpr int kHudAspectId = 104;
 constexpr int kFirstSettingId = 1000;
 constexpr int kFirstRecommendationId = 3000;
+constexpr int kFirstTelemetryLabelId = 4000;
 constexpr size_t kCameraRotationSetting = 9;
 constexpr wchar_t kIndependentRotationKey[] = L"IndependentCameraRotation";
 
@@ -32,9 +33,10 @@ struct Setting {
     const wchar_t* description;
     bool defaultValue;
     bool recommended;
+    bool telemetry = false;
 };
 
-constexpr std::array<Setting, 32> kSettings{{
+constexpr std::array<Setting, 35> kSettings{{
     {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
     {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
     {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
@@ -44,12 +46,13 @@ constexpr std::array<Setting, 32> kSettings{{
     {L"MousescaleFix", L"Mousescale fix", L"Makes queries safe and preserves command changes across mission loads.", true, true},
     {L"ScaleCursorClipToResolution", L"Scale cursor confinement", L"Uses the current resolution for cursor confinement bounds.", true, true},
     {L"RestoreCursorClip", L"Restore cursor confinement", L"Restores confinement after focus, display or window changes.", true, true},
-    {L"HighFrequencyCamera", L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", true, false},
-    {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person movement between the last two game updates.", false, false},
+    {L"HighFrequencyCamera", L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", false, false},
+    {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false, false},
     {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
-    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths the on-foot movement of remote players in multiplayer.", true, false},
+    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths remote on-foot movement between simulation ticks (~16 ms visual delay) and abrupt network corrections separately.", true, false},
     {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", true, false},
+    {L"RemotePlayerInterpolationTelemetry", L"Remote player interpolation telemetry", L"Records remote movement, animation and network corrections to CSV. Restart the game.", false, false, true},
     {L"AudioVolumeFix", L"Audio volume fix", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, true},
     {L"SmoothAnimationBlendInterruptions", L"Smooth animation blend interruptions", L"Starts interrupted movement blends from the current pose and displacement.", true, true},
     {L"AdaptiveBlendDuration", L"Adaptive blend duration", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, true},
@@ -64,7 +67,9 @@ constexpr std::array<Setting, 32> kSettings{{
     {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true, true},
     {L"ParticleDepthSortOptimization", L"Particle depth sort optimization", L"Speeds up transparent particle sorting while retaining native ordering.", true, false},
     {L"ParticleBatchingOptimization", L"Particle batching optimization", L"Groups consecutive particles with identical rendering materials without reordering them.", true, false},
+    {L"ParticleBatchingTelemetry", L"Particle batching telemetry", L"Collects diagnostic counters for particle batching. Disable for clean benchmarks.", false, false, true},
     {L"ParticleBufferUploadOptimization", L"Particle buffer upload optimization", L"Uploads particle geometry in larger batches while preserving native draw order.", true, false},
+    {L"ParticleBufferUploadTelemetry", L"Particle buffer upload telemetry", L"Collects diagnostic counters for particle buffer uploads. Disable for clean benchmarks.", false, false, true},
     {L"UnlockMenusFPS", L"Unlock menus FPS", L"Removes the native menu frame cap; multiplayer host FPS remains capped.", true, false},
     {L"HighFrequencyMenuCursor", L"High-frequency menu cursor", L"Updates the menu cursor every rendered frame using Raw Input when available.", true, false},
 }};
@@ -79,13 +84,13 @@ constexpr std::array<SettingCategory, 10> kCategories{{
     {L"Display", 0, 4},
     {L"Mouse && Cursor", 4, 5},
     {L"Camera && Viewmodel", 9, 4},
-    {L"Multiplayer", 13, 2},
-    {L"Audio", 15, 1},
-    {L"Movement", 16, 3},
-    {L"HUD", 19, 6},
-    {L"Fonts", 25, 1},
-    {L"Graphics && Performance", 26, 4},
-    {L"Menus", 30, 2},
+    {L"Multiplayer", 13, 3},
+    {L"Audio", 16, 1},
+    {L"Movement", 17, 3},
+    {L"HUD", 20, 6},
+    {L"Fonts", 26, 1},
+    {L"Graphics && Performance", 27, 6},
+    {L"Menus", 33, 2},
 }};
 
 constexpr int kCategoryTopPadding = 26;
@@ -109,10 +114,11 @@ wchar_t gIniPath[MAX_PATH] = {};
 std::array<HWND, kSettings.size()> gSettingCheckboxes{};
 std::array<HWND, kSettings.size()> gSettingDescriptions{};
 std::array<HWND, kSettings.size()> gRecommendationLabels{};
+std::array<HWND, kSettings.size()> gTelemetryLabels{};
 std::array<int, kSettings.size()> gSettingTitleWidths{};
 std::array<bool, kSettings.size()> gAppliedSettings{};
 enum CameraRotation { OriginalRotation, HighFrequencyRotation, IndependentRotation };
-int gAppliedCameraRotation = HighFrequencyRotation;
+int gAppliedCameraRotation = IndependentRotation;
 bool gCameraRotationConflict = false;
 int gSettingsScrollPosition = 0;
 int gWheelRemainder = 0;
@@ -188,8 +194,11 @@ void LoadSettings(bool defaultsOnly) {
             ? setting.defaultValue
             : GetPrivateProfileIntW(kSection, setting.key, setting.defaultValue ? 1 : 0, gIniPath) != 0;
         if (index == kCameraRotationSetting) {
-            const bool independent = !defaultsOnly &&
-                GetPrivateProfileIntW(kSection, kIndependentRotationKey, 0, gIniPath) != 0;
+            // Preserve explicit legacy selections; use Independent when neither key exists.
+            const bool hasLegacyRotation = GetPrivateProfileIntW(kSection, setting.key, 2, gIniPath) != 2;
+            const bool independent = defaultsOnly ||
+                GetPrivateProfileIntW(kSection, kIndependentRotationKey,
+                                      hasLegacyRotation ? 0 : 1, gIniPath) != 0;
             const int rotation = independent ? IndependentRotation :
                 (enabled ? HighFrequencyRotation : OriginalRotation);
             if (!defaultsOnly) {
@@ -405,6 +414,11 @@ void LayoutSettingsControls() {
                      gSettingTitleWidths[settingIndex] + 4, 19);
                 move(gSettingCheckboxes[settingIndex], left, settingY,
                      std::clamp(contentWidth - left - 20, 0, 300), 150);
+            } else if (kSettings[settingIndex].telemetry) {
+                move(gSettingCheckboxes[settingIndex], 24, settingY, 20, 21);
+                move(gTelemetryLabels[settingIndex], 46, settingY + 2,
+                     std::min(gSettingTitleWidths[settingIndex] + 6,
+                              std::max(0, contentWidth - 66)), 19);
             } else {
                 move(gSettingCheckboxes[settingIndex], 24, settingY, checkboxWidth, 21);
             }
@@ -527,6 +541,16 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
             return 0;
         }
         case WM_COMMAND:
+            if (HIWORD(wParam) == STN_CLICKED &&
+                LOWORD(wParam) >= kFirstTelemetryLabelId &&
+                LOWORD(wParam) < kFirstTelemetryLabelId + static_cast<int>(kSettings.size())) {
+                const size_t index = LOWORD(wParam) - kFirstTelemetryLabelId;
+                if (kSettings[index].telemetry) {
+                    SetFocus(gSettingCheckboxes[index]);
+                    SendMessageW(gSettingCheckboxes[index], BM_CLICK, 0, 0);
+                    return 0;
+                }
+            }
             if ((HIWORD(wParam) == BN_CLICKED ||
                  (HIWORD(wParam) == CBN_SELCHANGE &&
                   LOWORD(wParam) == kFirstSettingId + kCameraRotationSetting)) &&
@@ -540,6 +564,13 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
             break;
         case WM_CTLCOLORSTATIC: {
             const int controlId = GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
+            if (controlId >= kFirstTelemetryLabelId &&
+                controlId < kFirstTelemetryLabelId + static_cast<int>(kSettings.size())) {
+                HDC dc = reinterpret_cast<HDC>(wParam);
+                SetTextColor(dc, RGB(190, 88, 0));
+                SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
+                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+            }
             if (controlId >= kFirstRecommendationId &&
                 controlId < kFirstRecommendationId + static_cast<int>(kSettings.size())) {
                 HDC deviceContext = reinterpret_cast<HDC>(wParam);
@@ -579,6 +610,15 @@ void CreateSettingsControls(HWND page) {
             for (const auto* option : {L"Original", L"High frequency", L"Independent (experimental)"}) {
                 SendMessageW(gSettingCheckboxes[index], CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
             }
+        } else if (kSettings[index].telemetry) {
+            // Keep the native checkbox and its accessible name; show its
+            // caption in an adjacent clickable static so themed buttons
+            // cannot override the diagnostic text color.
+            gTelemetryLabels[index] = MakeControl(page, L"STATIC", kSettings[index].title,
+                SS_LEFT | SS_NOTIFY | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
+                kFirstTelemetryLabelId + static_cast<int>(index));
+            SendMessageW(gTelemetryLabels[index], WM_SETFONT,
+                         reinterpret_cast<WPARAM>(gBoldFont), TRUE);
         } else {
             gRecommendationLabels[index] = MakeControl(
                 page, L"STATIC",

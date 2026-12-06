@@ -57,8 +57,8 @@ struct PatchConfig {
     bool mouseScalingFix = true;
     bool mousescaleFix = true;
     bool useCorrectAspectFov = true;
-    bool highFrequencyCamera = true;
-    bool independentCameraRotation = false;
+    bool highFrequencyCamera = false;
+    bool independentCameraRotation = true;
     bool highFrequencyCameraPosition = false;
     bool highFrequencyCameraPositionExtrapolation = true;
     bool highFrequencyViewmodel = true;
@@ -82,6 +82,7 @@ struct PatchConfig {
     bool preserveNativeMovementTaps = true;
     bool remotePlayerInterpolation = true;
     bool remotePlayerAnimationInterpolation = true;
+    bool remotePlayerInterpolationTelemetry = false;
     bool borderlessFullscreen = true;
     bool forceDesktopResolution = true;
     bool allowHighResolutionFonts = true;
@@ -324,8 +325,10 @@ PatchConfig LoadPatchConfig() {
         BoolFromIni(iniPath, L"UseCorrectAspectFOV", config.useCorrectAspectFov);
     config.highFrequencyCamera =
         BoolFromIni(iniPath, L"HighFrequencyCamera", config.highFrequencyCamera);
+    // A legacy INI with an explicit HighFrequencyCamera setting keeps its mode.
+    const bool hasLegacyRotation = GetPrivateProfileIntW(L"PatchGroups", L"HighFrequencyCamera", 2, iniPath) != 2;
     config.independentCameraRotation =
-        BoolFromIni(iniPath, L"IndependentCameraRotation", config.independentCameraRotation);
+        BoolFromIni(iniPath, L"IndependentCameraRotation", !hasLegacyRotation && config.independentCameraRotation);
     config.highFrequencyCameraPosition = BoolFromIni(
         iniPath, L"HighFrequencyCameraPosition", config.highFrequencyCameraPosition);
     config.highFrequencyCameraPositionExtrapolation = BoolFromIni(
@@ -356,6 +359,7 @@ PatchConfig LoadPatchConfig() {
         BoolFromIni(iniPath, L"RemotePlayerInterpolation", config.remotePlayerInterpolation);
     config.remotePlayerAnimationInterpolation = BoolFromIni(
         iniPath, L"RemotePlayerAnimationInterpolation", config.remotePlayerAnimationInterpolation);
+    config.remotePlayerInterpolationTelemetry = BoolFromIni(iniPath, L"RemotePlayerInterpolationTelemetry", config.remotePlayerInterpolationTelemetry);
     config.borderlessFullscreen =
         BoolFromIni(iniPath, L"BorderlessFullscreen", config.borderlessFullscreen);
     config.forceDesktopResolution =
@@ -397,7 +401,7 @@ void ApplyBhdPatches() {
     animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
     mouse_scaling_fix::Install(config.mouseScalingFix);
     remote_player_interpolation::Install(config.remotePlayerInterpolation,
-                                         config.remotePlayerAnimationInterpolation);
+                                         config.remotePlayerAnimationInterpolation, config.remotePlayerInterpolationTelemetry);
     mousescale_fix::Install(config.mousescaleFix);
     allow_high_resolution_fonts::Install(config.allowHighResolutionFonts);
     const bool borderlessInitialized =

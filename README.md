@@ -68,16 +68,16 @@ that patch the same game code still require compatibility testing. Only one
 | `BorderlessFullscreen` | `1` | Runs the game in a borderless window that covers the entire monitor. |
 | `ForceDesktopResolution` | `1` | With `BorderlessFullscreen=1`, uses the monitor resolution as the internal render resolution. At `0`, the resolution selected in the game is stretched to fill the screen. Has no effect when borderless mode is disabled. |
 | `HighFrequencyMenuCursor` | `1` | Updates the front-end menu cursor before each rendered frame. With RawMouseInput enabled and active, consumes isolated raw deltas at one client pixel per count; otherwise samples the Windows cursor. Native button handling and menu tick/animation frequency are retained. Best used with UnlockMenusFPS=1. Experimental; live focus/click validation pending. |
-| `HighFrequencyCamera` | `1` | Applies Raw Input movement that arrived after the latest game update to the local first-person presentation camera. Requires `RawMouseInput=1`. |
-| `IndependentCameraRotation` | `0` | Experimental on-foot first-person rotation shared by the renderer and the simulation. Requires `RawMouseInput=1` and takes precedence over `HighFrequencyCamera`. |
-| `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual position lag. |
+| `HighFrequencyCamera` | `0` | Applies Raw Input movement that arrived after the latest game update to the local first-person presentation camera. Requires `RawMouseInput=1`. |
+| `IndependentCameraRotation` | `1` | Experimental on-foot first-person rotation shared by the renderer and the simulation. Requires `RawMouseInput=1` and takes precedence over `HighFrequencyCamera`. |
+| `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual camera-position lag: 4 ms on the fast path or 16 ms on the slow path (62.5 Hz). |
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or a camera rotation mode with `RawMouseInput=1`. |
 | `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
-| `RemotePlayerInterpolation` | `1` | Interpolates the on-foot third-person bodies of remote players on a multiplayer client. Adds up to 100 ms of visual delay and is independent of the camera and Raw Input options. |
+| `RemotePlayerInterpolation` | `1` | Interpolates the rendered on-foot bodies of remote players between consecutive completed native simulation ticks. Adds approximately one simulation tick (16 ms) of visual delay during normal gameplay; smooths abrupt network corrections separately with a bounded temporary visual offset. Independent of camera and Raw Input options. |
 | `RemotePlayerAnimationInterpolation` | `1` | Blends the rendered skeletal poses of remote players on foot between consecutive game updates. Can run independently of `RemotePlayerInterpolation`. Adds up to one game update of pose delay (normally 16 ms). |
 
 `AllowHighResolutionFonts` accepts square, 32-bit FNT0 pages of 256, 512, 1024,
@@ -120,7 +120,7 @@ currently applies to the local player in first person. Third-person, vehicle,
 and spectator cameras retain their native behavior.
 
 The **Camera rotation** selector offers Original, High frequency, and Independent
-(experimental). Independent rotation integrates Raw Input into a direction shared
+(experimental, default). Independent rotation integrates Raw Input into a direction shared
 by rendered frames and simulation ticks. It uses the standard horizontal and
 vertical mouse bindings on foot and falls back to native rotation in other
 contexts. Restart the game after switching modes.
@@ -161,8 +161,8 @@ ForceDesktopResolution=1
 UseCorrectAspectFOV=1
 AllowHighResolutionFonts=1
 RawMouseInput=1
-HighFrequencyCamera=1
-IndependentCameraRotation=0
+HighFrequencyCamera=0
+IndependentCameraRotation=1
 HighFrequencyCameraPosition=0
 HighFrequencyCameraPositionExtrapolation=1
 SmoothAnimationBlendInterruptions=1
