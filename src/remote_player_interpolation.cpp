@@ -28,6 +28,8 @@ constexpr uintptr_t kPlayerPacket = 0x00482E10;
 constexpr uintptr_t kBuildPlayerPalette = 0x00484150;
 constexpr uintptr_t kBuildActorMatrix = 0x0055DB60;
 constexpr uintptr_t kRenderShadow = 0x00535570;
+constexpr size_t kMountOffset = 0x130;
+constexpr size_t kSupportObjectOffset = 0x13C;
 
 // The shadow renderer temporarily zeros actor XYZ and matrix translation.
 // Mark the native call explicitly rather than treating world origin as invalid.
@@ -92,67 +94,121 @@ struct WorldPosition {
 WorldPosition World(Position p) {
     return {p.x * double(kFixedToWorld), p.y * double(kFixedToWorld), p.z * double(kFixedToWorld)};
 }
-double TimeMs(Clock::time_point t) { return Milliseconds(t.time_since_epoch()).count(); }
-
-// All correction values are render-space world units, never native actor writes.
-// Limit residual divergence independently of normal one-tick interpolation.
-constexpr double kCorrectionThreshold = 0.20;
+// Timing is expressed in nominal simulation milliseconds. Small changes to the
+// playback rate track clock drift without re-anchoring on every completed tick.
+constexpr double kPresentationDelayMs = 16.0;
+constexpr double kMaxExtrapolationMs = 10.0;
+constexpr double kMaxExtrapolationSpeed = 0.020; // world units per ms
 constexpr double kMaxCorrectionOffset = 1.50;
-constexpr double kCorrectionSpeed = 12.5; // world units / second
-constexpr double kMinCorrectionMs = 32.0;
-constexpr double kMaxCorrectionMs = 120.0;
+constexpr double kMaxReconciliationOffset = 0.25;
+constexpr size_t kHistorySize = 8;
+constexpr size_t kCorrectionTicks = 4;
+constexpr double kTickMs = kGameUpdateTime.count();
+
+WorldPosition LimitLength(WorldPosition value, double limit) {
+    const double length = value.Length();
+    return length > limit ? value * (limit / length) : value;
+}
 
 struct CorrectionSmoothing {
-    WorldPosition pending{}, initial{};
-    Clock::time_point started{};
-    double duration = 0;
+    WorldPosition pending{};
+    std::array<WorldPosition, kCorrectionTicks - 1> offsets{};
     double applied = 0;
     const char* mode = "idle";
 
-    WorldPosition Residual(Clock::time_point now) const {
-        if (duration <= 0 || now < started) return {};
-        const double fraction = std::clamp(Milliseconds(now-started).count()/duration,0.0,1.0);
-        return initial*(1-fraction);
-    }
-    void Record(WorldPosition delta) {
-        pending = pending+delta;
-    }
-    // Shift the beginning of the native interpolation segment by precisely
-    // the amount transferred to the residual. At alpha=0 this cancels out,
-    // so overlapping corrections cannot double-count or pop the model.
-    WorldPosition BeginTick(Clock::time_point now) {
-        const auto delta = pending;
-        pending = {};
-        applied = 0;
-        if (delta.Length() < kCorrectionThreshold) {
-            mode = Residual(now).Length() > 0.00001 ? "decaying" : "idle";
-            return {};
+    void Record(WorldPosition delta) { pending = pending + delta; }
+
+    WorldPosition BeginTick() {
+        const auto first = offsets.front();
+        const bool hasCorrection = pending.Length() > 0;
+        bool limited = false;
+        for (size_t i = 0; i < offsets.size(); ++i) {
+            const auto carried = i + 1 < offsets.size() ? offsets[i + 1] : WorldPosition{};
+            // Apply one quarter at this tick and another quarter on each
+            // subsequent tick. Overlapping corrections add as vectors.
+            const double weight = 1.0 - double(i + 1) / kCorrectionTicks;
+            const auto combined = carried - pending * weight;
+            const auto bounded = LimitLength(combined, kMaxCorrectionOffset);
+            if (i == 0) applied = (bounded - carried).Length();
+            limited |= combined.Length() > kMaxCorrectionOffset;
+            offsets[i] = bounded;
         }
-        const auto old = Residual(now);
-        auto next = old-delta;
-        const double magnitude = next.Length();
-        if (magnitude > kMaxCorrectionOffset)
-            next = next*(kMaxCorrectionOffset/magnitude);
-        const auto transferred = old-next;
-        initial = next;
-        started = now;
-        duration = std::clamp(next.Length()*1000/kCorrectionSpeed,kMinCorrectionMs,kMaxCorrectionMs);
-        applied = transferred.Length();
-        mode = magnitude > kMaxCorrectionOffset ? "limited" : "smoothed";
-        return transferred;
+        pending = {};
+        mode = hasCorrection ? (limited ? "limited" : "smoothed")
+                             : first.Length() > 0 ? "decaying" : "idle";
+        return offsets.front();
     }
 };
 
 struct SimulationHistory {
+    struct Sample {
+        WorldPosition position{};
+        WorldPosition correction{};
+        WorldPosition Corrected() const { return position + correction; }
+    };
+    struct RenderSample {
+        WorldPosition position{};
+        WorldPosition correction{};
+        double phase = 1;
+        double extrapolationMs = 0;
+    };
+
     Identity identity{};
-    Position previous{}, current{};
+    Position current{};
     uint32_t serial = 0;
-    size_t count = 0;
+    size_t count = 0, latest = 0;
+    std::array<Sample, kHistorySize> samples{};
     Clock::time_point completed{};
-    WorldPosition visual{}, segmentStart{};
+    double tickTime = 0, clockTime = 0, clockRate = 1, phaseError = 0;
     CorrectionSmoothing correction{};
-    double alpha = 1;
+    WorldPosition reconciliation{};
+    Clock::time_point reconciliationStarted{};
+    WorldPosition visual{};
+    double alpha = 1, playbackLagMs = 0, extrapolationMs = 0;
+    double correctionOffset = 0, reconciliationOffset = 0;
     const char* mode = "empty";
+
+    const Sample& Back(size_t steps) const {
+        return samples[(latest + samples.size() - steps) % samples.size()];
+    }
+
+    double SimulationTimeAt(Clock::time_point now) const {
+        return clockTime + Milliseconds(now - completed).count() * clockRate;
+    }
+
+    WorldPosition ReconciliationAt(Clock::time_point now) const {
+        const double fraction = std::clamp(Milliseconds(now - reconciliationStarted).count() / kTickMs, 0.0, 1.0);
+        return reconciliation * (1.0 - fraction);
+    }
+
+    RenderSample Evaluate(double target) const {
+        const auto& newest = Back(0);
+        const double behind = tickTime - target;
+        if (behind < 0) {
+            const auto lastStep = newest.Corrected() - Back(1).Corrected();
+            auto delta = lastStep;
+            if (count >= 3) {
+                const auto priorStep = Back(1).Corrected() - Back(2).Corrected();
+                const double dot = lastStep.x * priorStep.x + lastStep.y * priorStep.y + lastStep.z * priorStep.z;
+                // A reversal or a stationary latest segment should not inherit
+                // momentum that existed before it.
+                if (dot > 0)
+                    delta = (lastStep + priorStep) * 0.5;
+            }
+            const double extra = std::min(-behind, kMaxExtrapolationMs);
+            const auto velocity = LimitLength(delta * (1.0 / kTickMs), kMaxExtrapolationSpeed);
+            return {newest.Corrected() + velocity * extra, newest.correction, 1, extra};
+        }
+
+        const double stepsBack = std::min(behind / kTickMs, double(count - 1));
+        const size_t newer = static_cast<size_t>(stepsBack);
+        const size_t older = std::min(newer + 1, count - 1);
+        const double fraction = stepsBack - double(newer);
+        const auto& a = Back(newer);
+        const auto& b = Back(older);
+        return {a.Corrected() + (b.Corrected() - a.Corrected()) * fraction,
+                a.correction + (b.correction - a.correction) * fraction, 1.0 - fraction, 0};
+    }
 
     const char* Observe(Identity key, Position position, uint32_t step, Clock::time_point now) {
         if (count && identity == key && step == serial && position == current)
@@ -160,19 +216,39 @@ struct SimulationHistory {
         const bool same = count && identity == key;
         const bool consecutive = same && step - serial == 1;
         const bool distanceOK = same && WithinBlendDistance(current, position);
-        const bool timingOK = same && now >= completed && now-completed <= kMaxPoseGap;
+        const bool timingOK = same && now >= completed && now - completed <= kMaxPoseGap;
         const char* reason = !same ? "identity_reset" : !consecutive ? "tick_gap_reset" :
             !distanceOK ? "distance_reset" : !timingOK ? "time_gap_reset" : "simulation_tick";
-        const bool blend = consecutive && distanceOK && timingOK;
-        previous = blend ? current : position;
-        if (!blend) correction = {};
-        segmentStart = World(previous) + (blend ? correction.BeginTick(now) : WorldPosition{});
+
+        if (consecutive && distanceOK && timingOK) {
+            const double nextClockTime = SimulationTimeAt(now);
+            const double target = nextClockTime - kPresentationDelayMs;
+            const bool replacePrediction = count >= 2 && target > tickTime;
+            const auto oldVisual = replacePrediction ? Evaluate(target).position : WorldPosition{};
+            tickTime += kTickMs;
+            clockTime = nextClockTime;
+            const double error = std::clamp(tickTime - clockTime, -32.0, 32.0);
+            phaseError += (error - phaseError) * 0.05;
+            clockRate = 1.0 + std::clamp(phaseError / 250.0, -0.02, 0.02);
+
+            latest = (latest + 1) % samples.size();
+            samples[latest] = {World(position), correction.BeginTick()};
+            count = std::min(count + 1, samples.size());
+            if (replacePrediction) {
+                reconciliation = LimitLength(ReconciliationAt(now) + oldVisual - Evaluate(target).position,
+                                             kMaxReconciliationOffset);
+                reconciliationStarted = now;
+            }
+        } else {
+            *this = {};
+            count = 1;
+            samples[0] = {World(position), {}};
+        }
         current = position;
         serial = step;
         identity = key;
         completed = now;
-        count = blend ? 2 : 1;
-        alpha = blend ? 0 : 1;
+        correctionOffset = Back(0).correction.Length();
         mode = reason;
         return reason;
     }
@@ -180,6 +256,7 @@ struct SimulationHistory {
     WorldPosition SampleForRender(Identity key, Position live, uint32_t step, Clock::time_point now) {
         const auto native = World(live);
         alpha = 1;
+        extrapolationMs = playbackLagMs = reconciliationOffset = 0;
         visual = native;
         if (!count || !(identity == key)) {
             *this = {};
@@ -191,7 +268,7 @@ struct SimulationHistory {
             mode = "native_discontinuity";
             return native;
         }
-        if (step != serial || now < completed || now-completed > kMaxPoseGap) {
+        if (step != serial || now < completed || now - completed > kMaxPoseGap) {
             *this = {};
             mode = "stale_simulation_state";
             return native;
@@ -200,15 +277,23 @@ struct SimulationHistory {
             mode = "warmup";
             return native;
         }
-        alpha = std::clamp(Milliseconds(now-completed)/kGameUpdateTime, 0.0, 1.0);
-        visual = segmentStart+(World(current)-segmentStart)*alpha+correction.Residual(now);
-        // Retain native fallback for extreme divergence or discontinuity.
-        if ((visual-native).Length() > 4.0) {
+
+        const double target = SimulationTimeAt(now) - kPresentationDelayMs;
+        const auto sample = Evaluate(target);
+        const auto residual = ReconciliationAt(now);
+        visual = sample.position + residual;
+        if ((visual - native).Length() > 4.0) {
             *this = {};
             mode = "offset_safety_reset";
             return native;
         }
-        mode = "simulation_interpolate";
+        alpha = sample.phase;
+        playbackLagMs = tickTime - target;
+        extrapolationMs = sample.extrapolationMs;
+        correctionOffset = sample.correction.Length();
+        reconciliationOffset = residual.Length();
+        mode = playbackLagMs < -kMaxExtrapolationMs ? "simulation_hold" :
+            extrapolationMs > 0 ? "simulation_extrapolate" : "simulation_interpolate";
         return visual;
     }
 };
@@ -360,7 +445,7 @@ void Log(size_t slot, const char* event, const char* reason, Identity key,
         std::fputs("time_ms,slot,network_id,life,event,reason,record,update_serial,"
                    "native_x,native_y,native_z,visual_x,visual_y,visual_z,"
                    "remaining,blend_ms,sample_age_ms,packet_gap_ms,packet_jitter_ms,"
-                   "draw_gap_ms,visual_speed,offset_applied,pose_alpha,pose_reason,simulation_count,simulation_serial,simulation_phase,simulation_age_ms,visual_offset,simulation_mode,packet_dx,packet_dy,packet_dz,packet_correction,pending_correction,correction_offset,correction_duration_ms,correction_transferred,correction_mode\n", g_log);
+                   "draw_gap_ms,visual_speed,offset_applied,pose_alpha,pose_reason,simulation_count,simulation_serial,simulation_phase,simulation_age_ms,visual_offset,simulation_mode,packet_dx,packet_dy,packet_dz,packet_correction,pending_correction,correction_offset,correction_duration_ms,correction_transferred,correction_mode,playback_lag_ms,extrapolation_ms,reconciliation_offset,on_support_object\n", g_log);
     }
     if (!g_log) return;
     auto& state = g_telemetry[slot];
@@ -393,15 +478,19 @@ void Log(size_t slot, const char* event, const char* reason, Identity key,
         state = {};
     }
     const double age = history.count ? Milliseconds(now - history.completed).count() : -1;
-    std::fprintf(g_log, "%.3f,%zu,%u,%u,%s,%s,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%d,%.5f,%s,%zu,%.3f,%.3f,%.3f,%.5f,%s,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.5f,%s\n",
+    const bool rendered = std::strcmp(event, "render") == 0;
+    std::fprintf(g_log, "%.3f,%zu,%u,%u,%s,%s,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%d,%.5f,%s,%zu,%.3f,%.3f,%.3f,%.5f,%s,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.5f,%s,%.3f,%.3f,%.5f,%d\n",
         Milliseconds(now - g_logStart).count(), slot, key.networkId, key.life, event, reason, record,
         Read<uint32_t>(kGameUpdateSerial), x,y,z,vx,vy,vz,remaining,16.0,age,
         gap,jitter,drawGap,speed,applied ? 1 : 0,poseAlpha,poseReason,
         history.count,double(history.serial),history.alpha,age,
         std::sqrt((vx-x)*(vx-x)+(vy-y)*(vy-y)+(vz-z)*(vz-z)),history.mode,
         packetDelta.x,packetDelta.y,packetDelta.z,packetDelta.Length(),
-        history.correction.pending.Length(),history.correction.Residual(now).Length(),
-        history.correction.duration,history.correction.applied,history.correction.mode);
+        history.correction.pending.Length(),history.correctionOffset,
+        kTickMs * kCorrectionTicks,history.correction.applied,history.correction.mode,
+        rendered ? history.playbackLagMs : 0, rendered ? history.extrapolationMs : 0,
+        rendered ? history.reconciliationOffset : 0,
+        key.actor && Read<uintptr_t>(key.actor + kSupportObjectOffset) != 0 ? 1 : 0);
     if (now - g_logFlush >= std::chrono::seconds(1)) {
         std::fflush(g_log);
         g_logFlush = now;
@@ -420,22 +509,20 @@ size_t FindSlot(uintptr_t actor) {
     return offset / kActorSize;
 }
 
-const char* ExclusionReason(uintptr_t actor) {
-    if (Read<int>(kNetworkReady) == 0) return "network_not_ready";
-    if (actor == Read<uintptr_t>(kLocalPlayer)) return "local_player";
+const char* ExclusionReason(uintptr_t actor, uintptr_t definition, bool networkReady, uintptr_t localPlayer) {
+    if (!networkReady) return "network_not_ready";
+    if (actor == localPlayer) return "local_player";
     if ((Read<uint32_t>(actor + 0x20) & 5) != 1) return "actor_flags";
     if (Read<int16_t>(actor + 0xE2) <= 0) return "dead";
-    if (Read<uintptr_t>(actor + 0x130) != 0 || Read<uintptr_t>(actor + 0x13C) != 0) return "attached";
-    return "not_player_definition";
+    // The ground probe stores the support object independently of the mount.
+    if (Read<uintptr_t>(actor + kMountOffset) != 0) return "mounted";
+    if (!definition || Read<uintptr_t>(definition + 0x13C) != kPlayerPacket) return "not_player_definition";
+    return nullptr;
 }
 bool IdentifyRemotePlayer(uintptr_t actor, Identity& identity) {
     const auto definition = Read<uintptr_t>(actor + 0x24);
-    const auto flags = Read<uint32_t>(actor + 0x20);
-    if (Read<int>(kNetworkReady) == 0 || actor == Read<uintptr_t>(kLocalPlayer) ||
-        (flags & 5) != 1 || Read<int16_t>(actor + 0xE2) <= 0 ||
-        Read<uintptr_t>(actor + 0x130) != 0 || Read<uintptr_t>(actor + 0x13C) != 0 ||
-        definition == 0 ||
-        Read<uintptr_t>(definition + 0x13C) != kPlayerPacket) return false;
+    if (ExclusionReason(actor, definition, Read<int>(kNetworkReady) != 0,
+                        Read<uintptr_t>(kLocalPlayer))) return false;
     identity = {actor, definition, Read<uintptr_t>(actor + 0x38),
                 Read<uint32_t>(actor + 0x48), Read<uint32_t>(actor + 0x4C)};
     return true;
@@ -456,7 +543,7 @@ void __cdecl FinishActorEvents() {
         Identity key{};
         const uintptr_t actor = pool + slot*kActorSize;
         if (slot >= count || !Read<uint32_t>(actor) || !IdentifyRemotePlayer(actor,key)) {
-            history = {};
+            if (history.count) history = {};
             continue;
         }
         const auto position = ReadPosition(actor);
@@ -490,7 +577,7 @@ int __cdecl ReceivePlayerPosition(PacketContext* packet) {
         const bool reset = !WithinBlendDistance(before,live);
         const auto delta = World(live)-World(before);
         if (reset) history = {};
-        else if (history.count >= 2 && history.identity == afterKey)
+        else if (history.count && history.identity == afterKey)
             history.correction.Record(delta);
         Log(slot,"packet",reset ? "distance_reset" : live == before ? "duplicate" : "native_correction",
             afterKey,live,history,Clock::now(),0,packet->record,false,-1.0f,"not_sampled",delta);
@@ -537,7 +624,8 @@ void __cdecl BuildWorldPlayerPalette(float* palette, uintptr_t actor,
         if (g_telemetryEnabled && actor != Read<uintptr_t>(kLocalPlayer)) {
             const auto def = Read<uintptr_t>(actor + 0x24);
             if (def && Read<uintptr_t>(def + 0x13C) == kPlayerPacket)
-                Log(slot, "excluded", ExclusionReason(actor),
+                Log(slot, "excluded", ExclusionReason(actor, def, Read<int>(kNetworkReady) != 0,
+                                                      Read<uintptr_t>(kLocalPlayer)),
                     {actor, def, Read<uintptr_t>(actor + 0x38), Read<uint32_t>(actor + 0x48),
                      Read<uint32_t>(actor + 0x4C)}, ReadPosition(actor), position, Clock::now());
         }

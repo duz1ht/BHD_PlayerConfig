@@ -77,7 +77,7 @@ that patch the same game code still require compatibility testing. Only one
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
-| `RemotePlayerInterpolation` | `1` | Interpolates the rendered on-foot bodies of remote players between consecutive completed native simulation ticks. Adds approximately one simulation tick (16 ms) of visual delay during normal gameplay; smooths abrupt network corrections separately with a bounded temporary visual offset. Independent of camera and Raw Input options. |
+| `RemotePlayerInterpolation` | `1` | Smooths the rendered movement of remote players on foot using a continuous timeline with a nominal 16 ms delay. Extrapolates for up to 10 ms when a simulation sample arrives late and spreads network corrections across four ticks. Independent of camera and Raw Input options. |
 | `RemotePlayerAnimationInterpolation` | `1` | Blends the rendered skeletal poses of remote players on foot between consecutive game updates. Can run independently of `RemotePlayerInterpolation`. Adds up to one game update of pose delay (normally 16 ms). |
 
 `AllowHighResolutionFonts` accepts square, 32-bit FNT0 pages of 256, 512, 1024,

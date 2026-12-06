@@ -8,7 +8,17 @@ Each row records a packet callback, palette render invocation, packet history re
 
 Reasons identify history resets, duplicate updates, native movement samples, disabled position interpolation, invalid bone counts and eligibility exclusions. Exclusions cover player definitions that reach the hooked renderer, not all game render paths. The log is buffered and flushed approximately once per second when events occur. Logging itself may affect performance; turn it off after testing.
 
-No interpolation algorithm or network protocol changes are intended.
+## Continuous interpolation of simulation states
+
+The position patch keeps eight completed native simulation states per eligible remote player. It evaluates them on a continuous timeline driven by a monotonic clock and synchronized gradually to the native 16 ms simulation ticks. The target is one tick behind that timeline. When the target is newer than the latest state, the patch extrapolates for up to 10 ms at up to 20 world units per second, then holds the bounded position. When an arriving state replaces a prediction, a visual offset of up to 0.25 world units decays over 16 ms to absorb the difference.
+
+The position packet hook accumulates native position corrections between ticks. Each net correction is introduced over four nominal ticks (64 ms), including corrections below 0.20 world units. Opposite corrections combine as vectors. The scheduled correction offsets are capped at 1.5 world units. State changes, skipped ticks and position discontinuities invalidate the history. Position smoothing applies to render matrices. The simulation and the networking code continue using native positions.
+
+Compare the `render` rows. The `simulation_mode` column distinguishes interpolation, extrapolation, holding at the prediction limit and fallback to native positions. The `playback_lag_ms` field gives the signed distance from the playback target to the latest completed tick in nominal milliseconds. Negative values indicate a target beyond that tick. The `extrapolation_ms` field gives the bounded prediction time, and `reconciliation_offset` gives the remaining visual offset after replacing a prediction. The `correction_offset` field measures the network correction component of the sampled visual position. The `correction_duration_ms` field gives the nominal four-tick smoothing window.
+
+On-foot players remain eligible when standing on a map object. The CSV reports `on_support_object=1` for actors with a support link and uses the `mounted` exclusion for occupied mounts. Earlier captures reported both cases as `attached`.
+
+The sections below describe previous revisions.
 
 ## Shadow pass isolation
 
@@ -20,10 +30,10 @@ RemotePlayerInterpolation now uses up to 32 timestamped positions observed after
 
 CSV additions: buffer_count, target_delay_ms, timeline_delay_ms, extrapolation_ms, correction_distance (distance to target before reconciliation), and buffer_mode. The legacy remaining column now contains the segment interpolation alpha, and blend_ms is zero because per-update blends were removed. Compare normal render events only. Runtime testing is still needed to determine whether the added visual delay, movement prediction and stale fallback are appropriate.
 
-## Simulation state interpolation (current implementation; supersedes adaptive buffer above)
+## Earlier simulation state interpolation
 
 The call at 0x004B4B6F invokes native FUN_00444890 after FUN_00472AB0, then captures each eligible on-foot remote player's position and current simulation serial. Two consecutive completed states are linearly interpolated using a 16 ms nominal interval and steady-clock elapsed time since capture. This does not use the camera hook or a native scheduler phase. Actual phase can differ during scheduler catch-up or frame stalls; validate in multiplayer. No adaptive buffer or independent extrapolation remains. Packet callbacks are retained only for diagnostic timing and invalidating identity changes or large native corrections. Shadows and skeletal pose interpolation are preserved. The CSV now emits simulation events and replaces the six old buffer-specific columns with simulation_count, simulation_serial, simulation_phase, simulation_age_ms, visual_offset and simulation_mode. Simulation age is the time since completed state capture, not packet age. Legacy remaining now holds interpolation alpha. No gameplay position, hitbox or network state is written.
 
-## Network correction smoothing (current)
+## Earlier network correction smoothing
 
 The position packet hook measures the exact before/after native XYZ delta. Vectors received between completed simulation ticks accumulate; net corrections of at least 0.20 world units are split out of the next interpolation segment and transferred to an equal and opposite render-only offset. The normal 16 ms segment remains. The residual decays linearly over 32?120 ms, targeting 12.5 world units/s, capped at 1.5 world units of residual divergence; excess correction remains in the ordinary one-tick interpolation. Overlapping and opposite corrections combine vectorially with the existing residual, preserving position continuity at the tick boundary (assuming the preceding segment completed). Identity changes, teleports over the existing four-unit bound, skipped ticks and stale states discard all correction state. No changes to the native actor, collision, hitbox, network, shadows or pose interpolation. Parameters are provisional and should be tuned from real gameplay. The residual cap is not a cap on total visual/native divergence, which also includes ordinary tick interpolation. Nine appended CSV columns: packet_dx, packet_dy, packet_dz, packet_correction (actual callback delta magnitude), pending_correction, correction_offset (residual magnitude at row time), correction_duration_ms, correction_transferred (magnitude transferred at latest tick), correction_mode. Packet delta fields are zero outside packet events. Correction mode reports the last tick decision, not a per-render active flag; use correction_offset for that. Older sections describe previous implementations.

@@ -50,7 +50,7 @@ constexpr std::array<Setting, 35> kSettings{{
     {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false, false},
     {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
-    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths remote on-foot movement between simulation ticks (~16 ms visual delay) and abrupt network corrections separately.", true, false},
+    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths remote on-foot movement and network corrections with a nominal 16 ms visual delay.", true, false},
     {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", true, false},
     {L"RemotePlayerInterpolationTelemetry", L"Remote player interpolation telemetry", L"Records remote movement, animation and network corrections to CSV. Restart the game.", false, false, true},
     {L"AudioVolumeFix", L"Audio volume fix", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, true},
