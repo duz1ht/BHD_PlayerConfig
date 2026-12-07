@@ -61,6 +61,7 @@ struct PatchConfig {
     bool independentCameraRotation = true;
     bool highFrequencyCameraPosition = false;
     bool highFrequencyCameraPositionExtrapolation = true;
+    bool cameraTelemetry = false;
     bool highFrequencyViewmodel = true;
     bool smoothAnimationBlendInterruptions = true;
     bool audioVolumeFix = true;
@@ -333,6 +334,7 @@ PatchConfig LoadPatchConfig() {
         iniPath, L"HighFrequencyCameraPosition", config.highFrequencyCameraPosition);
     config.highFrequencyCameraPositionExtrapolation = BoolFromIni(
         iniPath, L"HighFrequencyCameraPositionExtrapolation", config.highFrequencyCameraPositionExtrapolation);
+    config.cameraTelemetry = BoolFromIni(iniPath, L"CameraTelemetry", config.cameraTelemetry);
     config.highFrequencyViewmodel = BoolFromIni(
         iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
     config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
@@ -431,7 +433,7 @@ void ApplyBhdPatches() {
         positionMode = camera_position::Mode::Interpolation;
     }
     const bool cameraInstalled = camera_fov::Install(
-        config.useCorrectAspectFov, cameraRotation, independentRotation, positionMode);
+        config.useCorrectAspectFov, cameraRotation, independentRotation, positionMode, config.cameraTelemetry);
     high_frequency_viewmodel::Install(config.highFrequencyViewmodel && cameraInstalled &&
                                       (cameraRotation || independentRotation || camera_position::IsEnabled()));
     game_window::Configure(

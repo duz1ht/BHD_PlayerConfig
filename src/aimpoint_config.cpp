@@ -7,8 +7,7 @@ void Key(wchar_t (&out)[32],int slot,const wchar_t* field){swprintf_s(out,32,L"S
 }
 Config Load(const wchar_t* path){
     Config c;
-    c.count=std::clamp(int(GetPrivateProfileIntW(Section,L"Slots",3,path)),1,3);
-    for(int i=0;i<3;++i){
+    for(int i=0;i<NativeSlotCount;++i){
         wchar_t key[32]{};
         Key(key,i,L"Shape");c.slots[i].shape=Shape(std::clamp(int(GetPrivateProfileIntW(Section,key,0,path)),0,int(Shape::Triangle)));
         Key(key,i,L"Color");c.slots[i].rgb=GetPrivateProfileIntW(Section,key,0xff0000,path)&0xffffff;
@@ -33,8 +32,8 @@ Config Load(const wchar_t* path){
 }
 bool Save(const wchar_t* path,const Config& c){
     auto put=[&](const wchar_t* key,unsigned value){wchar_t text[32];swprintf_s(text,32,L"%u",value);return WritePrivateProfileStringW(Section,key,text,path)!=FALSE;};
-    bool ok=put(L"Slots",c.count);
-    for(int i=0;i<3;++i){
+    bool ok=true;
+    for(int i=0;i<NativeSlotCount;++i){
         wchar_t key[32]{};
         Key(key,i,L"Shape");ok=put(key,unsigned(c.slots[i].shape))&&ok;
         Key(key,i,L"Color");ok=put(key,c.slots[i].rgb)&&ok;

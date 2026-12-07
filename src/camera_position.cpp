@@ -13,6 +13,7 @@ constexpr uintptr_t kImageBase = 0x00400000;
 constexpr uintptr_t kLocalPlayer = 0x0096C290;
 constexpr uintptr_t kPool = 0x00715900;
 constexpr uintptr_t kCameraTarget = 0x007F2DD4;
+constexpr size_t kMountOffset = 0x130;
 constexpr uintptr_t kCameraMode = 0x007F2DD0;
 constexpr uintptr_t kMouseEnabled = 0x009F20DC;
 constexpr uintptr_t kPaused = 0x007C72BC;
@@ -30,9 +31,21 @@ bool g_attempted = false;
 PositionHistory g_history;
 struct Clock {
     bool valid = false;
-    uint32_t remainder = 0, fastStep = 0, slowStep = 0;
+    uint32_t fastStep = 0, slowStep = 0;
     DWORD observedAt = 0;
 } g_clock;
+
+bool ReadPresentationTime(double& nowMs) {
+    static const double millisecondsPerCount = [] {
+        LARGE_INTEGER frequency{};
+        return QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0
+            ? 1000.0 / double(frequency.QuadPart) : 0.0;
+    }();
+    LARGE_INTEGER counter{};
+    if (!millisecondsPerCount || !QueryPerformanceCounter(&counter)) return false;
+    nowMs = double(counter.QuadPart) * millisecondsPerCount;
+    return true;
+}
 
 template <typename T> T Read(uintptr_t address) {
     return *reinterpret_cast<const volatile T*>(address);
@@ -55,7 +68,7 @@ bool ReadPlayer(Identity* identity, Position* position) {
         (actor - pool) % 0x29C != 0 || (actor - pool) / 0x29C >= 256 ||
         ReadGame<uintptr_t>(kCameraTarget) != actor) return false;
     Identity key = {actor, pool, Read<uint32_t>(actor), Read<uint32_t>(actor + 0x24),
-                    Read<uint32_t>(actor + 0x4C), Read<uint32_t>(actor + 0x13C),
+                    Read<uint32_t>(actor + 0x4C), Read<uint32_t>(actor + kMountOffset),
                     Read<uint32_t>(actor + 0x228), Read<uint32_t>(actor + 0x224)};
     if (key.definitionIndex == 0 || key.definition == 0 || key.mount != 0) return false;
     *identity = key;
@@ -81,7 +94,9 @@ void __cdecl CapturePosition(uintptr_t actor, uint32_t producer) {
     // logic has already incremented kSlowStep before its producer callbacks.
     // Normalize fast samples to the post-increment serial captured at render.
     const uint32_t step = producer == 1 ? ReadGame<uint32_t>(kFastStep) + 1 : ReadGame<uint32_t>(kSlowStep);
-    g_history.Observe(identity, position, step, cadence);
+    double nowMs = 0;
+    if (!ReadPresentationTime(nowMs)) { Invalidate(); return; }
+    g_history.Observe(identity, position, step, cadence, nowMs, g_mode == Mode::Extrapolation);
 }
 
 void __cdecl CapturePhase(uint32_t remainder) {
@@ -99,7 +114,7 @@ void __cdecl CapturePhase(uint32_t remainder) {
                          fast - g_clock.fastStep > 64 || slow - g_clock.slowStep > 16)) {
         g_history.Reset();
     }
-    g_clock = {true, remainder, fast, slow, now};
+    g_clock = {true, fast, slow, now};
 }
 
 struct Hook {
@@ -199,9 +214,10 @@ bool Apply(void* camera) {
     Position live, offset, result;
     if (!g_clock.valid || GetTickCount() - g_clock.observedAt > kClockTimeoutMs ||
         !EngineAllowed() || !ReadPlayer(&identity, &live)) { Invalidate(); return false; }
+    double nowMs = 0;
+    if (!ReadPresentationTime(nowMs)) { Invalidate(); return false; }
     const uint32_t step = g_history.Producer() == Cadence::Fast ? g_clock.fastStep : g_clock.slowStep;
-    if (!g_history.GetOffset(identity, live, step, g_clock.remainder, g_clock.fastStep,
-                             &offset, g_mode == Mode::Extrapolation)) return false;
+    if (!g_history.GetOffset(identity, live, step, nowMs, &offset)) return false;
     auto* description = static_cast<int32_t*>(camera);
     if (!ApplyOffset({description[1], description[2], description[3]}, offset, &result)) {
         Invalidate();

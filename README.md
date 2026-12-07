@@ -73,6 +73,7 @@ that patch the same game code still require compatibility testing. Only one
 | `HighFrequencyCameraPosition` | `0` | Interpolates on-foot first-person camera XYZ to smooth static scenery while walking/strafing. Independent of Raw Input and mouse rotation. Adds up to one movement update of visual camera-position lag: 4 ms on the fast path or 16 ms on the slow path (62.5 Hz). |
 | `HighFrequencyCameraPositionExtrapolation` | `1` | Predicts the first-person camera position using the last movement step. Takes precedence over `HighFrequencyCameraPosition`. |
 | `HighFrequencyViewmodel` | `1` | Makes the local first-person weapon and hands follow the presentation camera, with interpolation of weapon-relative motion and bones. Requires either camera position option, or a camera rotation mode with `RawMouseInput=1`. |
+| `CameraTelemetry` | `0` | Records both camera poses and the active adjustment path for each camera build by the main renderer. Works in Original, High frequency, and Independent. Restart the game. |
 | `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
@@ -125,9 +126,17 @@ by rendered frames and simulation ticks. It uses the standard horizontal and
 vertical mouse bindings on foot and falls back to native rotation in other
 contexts. Restart the game after switching modes.
 
-Both camera position options use the last two local movement samples and the
-game's render phase to smooth on-foot first-person movement. They adjust the
+Enable **Camera telemetry** under **Camera & Viewmodel** to compare modes. The
+CSV is saved in `CameraTelemetry` next to the game executable. XYZ and angle
+columns contain the game's raw fixed-point values. `position_applied` indicates
+that the position adjustment ran successfully and can be set even when the
+offset is zero. `rotation_path` identifies the path used for that sample.
+
+Both camera position options use recent local movement samples and a continuous
+high-resolution timeline aligned with the movement ticks. They adjust the
 rendered camera position and preserve native eye-height and camera offsets.
+Both position modes and Independent rotation support walking on map objects
+such as ramps and platforms.
 Both work independently of `RawMouseInput` and `HighFrequencyCamera`.
 
 | Test mode | `HighFrequencyCameraPosition` | `HighFrequencyCameraPositionExtrapolation` |
@@ -136,11 +145,14 @@ Both work independently of `RawMouseInput` and `HighFrequencyCamera`.
 | Extrapolation | `0` | `1` |
 | Native camera movement | `0` | `0` |
 
-Restart the game after switching modes. Interpolation adds up to one movement
-step of visual delay, normally 4 ms on the fast path or 16 ms on the supported
-slow path. Extrapolation projects forward for less than one step. It can overshoot
-when you stop, reverse direction or hit a wall. If both options are enabled, the
-game uses extrapolation.
+Restart the game after switching modes. Interpolation targets one movement step
+of visual delay, 4 ms on the fast path or 16 ms on the slow path. It can predict
+up to 12 ms beyond the latest sample during a late update. Extrapolation targets
+the current time and can predict up to 12 ms on the fast path or 28 ms on the
+slow path. Both bound predicted displacement to 0.25 world units and reconcile
+prediction errors over one movement step. Prediction can overshoot when you
+stop, reverse direction or hit a wall. If both options are enabled, the game
+uses extrapolation.
 
 Pauses, focus loss, target/mount changes, teleports, clock discontinuities and
 unobserved actor motion invalidate the motion history. Installation checks all
@@ -314,7 +326,7 @@ option to 0 restores the previous blend-fix behavior. It has no effect when
 
 
 ### Aimpoint
-The Aimpoint tab customizes the CAR15 and CAR15/M203 sight reticle, separately from the standard crosshair. Select 1-3 available slots, then choose Original or a custom Dot, Circle, Cross, Diamond, Square or Triangle. Custom shapes support independent Shape Color and Glow Color (RGB), glow intensity (0-100%), glow size (0-64 logical pixels of halo reach), and reticle size (0.5-24.0 logical pixels in 0.1 px steps; arrow keys move by one step). Original always renders the stock texture and disables all visual customization controls; previous custom values are retained when switching back to a custom shape. The native Aimpoint Brightness binding cycles the available slots. The original sight body, glass and textures are retained; G36 remains native. Apply writes the [Aimpoint] section of the INI; restart the game. The preview composites the original sight artwork over the Crosshair background and approximates the native additive/multiply blending.
+The Aimpoint tab customizes the CAR15 and CAR15/M203 sight reticle, separately from the standard crosshair. Select one of the three native slots, then choose Original or a custom Dot, Circle, Cross, Diamond, Square or Triangle. Custom shapes support independent Shape Color and Glow Color (RGB), glow intensity (0-100%), glow size (0-64 logical pixels of halo reach), and reticle size (0.5-24.0 logical pixels in 0.1 px steps; arrow keys move by one step). Original always renders the stock texture and disables all visual customization controls; previous custom values are retained when switching back to a custom shape. The native Aimpoint Brightness binding cycles all three slots. Older INI files can keep their per-slot settings. The obsolete Slots key is ignored. The original sight body, glass and textures are retained; G36 remains native. Apply writes the [Aimpoint] section of the INI; restart the game. The preview composites the original sight artwork over the Crosshair background and approximates the native additive/multiply blending.
 
 ### Sight aspect ratio correction
 SightAspectRatioCorrection (default 1) preserves the 4:3-authored proportions and centered alignment of weapon sight layers (including iron sights, native and custom Aimpoints, glow and optical housings) and the procedural telescopic scope opening and reticle. It does not change PixelPerfectCrosshair, HUD aspect ratio, camera FOV or binocular/night-vision fullscreen effects. Custom Aimpoint textures retain their selected logical dimensions; disabling the option restores the native separate horizontal/vertical scaling. Native 4:3 textured sight coordinates are unchanged. The outer scope mask retains its native coverage.

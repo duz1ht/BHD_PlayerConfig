@@ -14,6 +14,7 @@ constexpr int SizeStepsPerPixel=10;
 constexpr int MinSizeSteps=5; // 0.5 logical pixels
 constexpr int MaxSizeSteps=240;
 constexpr int DefaultSizeSteps=60;
+constexpr int NativeSlotCount=3;
 constexpr float SizePixels(int steps){return float(steps)/SizeStepsPerPixel;}
 // The original slots have progressively larger stock reticles and halos.
 constexpr int DefaultGlowSize(int slot){return 2+std::clamp(slot,0,2);}
@@ -31,14 +32,12 @@ struct Slot {
 };
 inline Slot DefaultSlot(int index){Slot s;s.glowSize=DefaultGlowSize(index);return s;}
 struct Config {
-    int count=3;
-    std::array<Slot,3> slots{DefaultSlot(0),DefaultSlot(1),DefaultSlot(2)};
-    bool operator==(const Config& o) const {return count==o.count&&slots==o.slots;}
-    bool Native() const {return count==3&&slots[0].Native(0)&&slots[1].Native(1)&&slots[2].Native(2);}
+    std::array<Slot,NativeSlotCount> slots{DefaultSlot(0),DefaultSlot(1),DefaultSlot(2)};
+    bool operator==(const Config& o) const {return slots==o.slots;}
+    bool Native() const {return slots[0].Native(0)&&slots[1].Native(1)&&slots[2].Native(2);}
 };
-constexpr int ClampSlot(int slot,int count){return std::clamp(slot,0,std::clamp(count,1,3)-1);}
-constexpr int NextSlot(int slot,int count){return (ClampSlot(slot,count)+1)%std::clamp(count,1,3);}
-constexpr int NativeExtent(int slot){return 2*((ClampSlot(slot,3)+2)*31/8);}
+constexpr int ClampSlot(int slot){return std::clamp(slot,0,NativeSlotCount-1);}
+constexpr int NativeExtent(int slot){return 2*((ClampSlot(slot)+2)*31/8);}
 constexpr int TextureSize=512;
 using Pixels=std::vector<uint32_t>;
 constexpr float NativeHalf(int slot){return NativeExtent(slot)*0.5f;}

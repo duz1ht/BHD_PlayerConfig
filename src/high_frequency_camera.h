@@ -4,7 +4,12 @@
 
 namespace high_frequency_camera {
 
-bool Apply(void* sourceCamera);
+struct Adjustments {
+    const char* rotationPath = "native";
+    bool positionApplied = false;
+};
+
+bool Apply(void* sourceCamera, Adjustments* adjustments = nullptr);
 void SetEnabled(bool enabled);
 bool InstallIndependent();
 bool IsRotationEnabled();

@@ -6,15 +6,12 @@ namespace {
 template<class T> T& At(uintptr_t address){return *reinterpret_cast<T*>(address);}
 template<class T> T Fn(uintptr_t address){return reinterpret_cast<T>(address);}
 using DrawFn=void(__cdecl*)();
-using ActionFn=uint32_t(__cdecl*)(int,int,uint32_t,int,int);
 using BindFn=uint32_t(__cdecl*)(uintptr_t,uint32_t);
 using QuadFn=uint32_t(__cdecl*)(const float*,const float*);
 using TextureFn=uintptr_t(__cdecl*)(const char*,const void*,int,int,int,uint32_t);
 using LookupFn=uintptr_t(__cdecl*)(const char*);
 DrawFn originalDraw=nullptr;
-ActionFn originalAction=nullptr;
 Config config{};
-int carSlot=1;
 bool drawingCar=false,customQuad=false,correctAspect=false;
 int logicalCount=0;
 sight_aspect_ratio::Rect logicalRect{};
@@ -75,7 +72,7 @@ bool IsCar(uintptr_t def){
         _stricmp(name,"WPN_CAR15M203")==0||_stricmp(name,"WPN_CAR15M203AUTO")==0||
         _stricmp(name,"WPN_CAR15M203HE")==0;
 }
-int Selected(){return ClampSlot(At<int>(0x96c6e4),config.count);}
+int Selected(){return ClampSlot(At<int>(0x96c6e4));}
 bool IsDot(uintptr_t material){
     auto def=WeaponDef();
     if(!drawingCar||!IsCar(def)||!material)return false;
@@ -91,24 +88,8 @@ bool IsDot(uintptr_t material){
 void __cdecl Draw(){
     const bool prior=drawingCar;
     drawingCar=IsCar(WeaponDef());customQuad=false;
-    int& native=At<int>(0x96c6e4);
-    int saved=native;
-    if(drawingCar&&config.count<3)native=ClampSlot(carSlot,config.count);
     originalDraw();
-    if(drawingCar&&config.count<3)native=saved;
     drawingCar=prior;customQuad=false;
-}
-uint32_t __cdecl Action(int action,int p2,uint32_t p3,int p4,int p5){
-    if(action!=0xd7||config.count==3||!IsCar(WeaponDef()))return originalAction(action,p2,p3,p4,p5);
-    // Execute the real action against the CAR15-only selection, preserving
-    // the shared native brightness for other weapons.
-    int& native=At<int>(0x96c6e4);
-    const int saved=native;
-    native=ClampSlot(carSlot,config.count);
-    const auto result=originalAction(action,p2,p3,p4,p5);
-    carSlot=native>=config.count?0:ClampSlot(native,config.count);
-    native=saved;
-    return result;
 }
 uint32_t __cdecl Bind(uintptr_t material,uint32_t flags){
     auto bind=Fn<BindFn>(0x5a9ca0);customQuad=false;logicalCount=0;
@@ -171,10 +152,9 @@ bool Write(uintptr_t address,const uint8_t* bytes,size_t size){
 bool Install(const Config& c,bool correctSightAspect){
     if(c.Native()&&!correctSightAspect)return true;
     if(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))!=0x400000)return false;
-    config=c;correctAspect=correctSightAspect;carSlot=ClampSlot(1,c.count);
+    config=c;correctAspect=correctSightAspect;
     Hook hooks[]={
         {0x488e20,6,{0x55,0x8b,0xec,0x83,0xec,0x38},uintptr_t(&Draw),reinterpret_cast<void**>(&originalDraw)},
-        {0x489cc0,6,{0x55,0x8b,0xec,0x83,0xec,0x78},uintptr_t(&Action),reinterpret_cast<void**>(&originalAction)},
         {0x488e7d,5,{0xe8,0x1e,0x0e,0x12,0x00},uintptr_t(&Bind),nullptr},
         {0x48909a,5,{0xe8,0xb1,0x14,0x12,0x00},uintptr_t(&Quad),nullptr},
         {0x488eff,5,{0xe8,0xcc,0x3f,0x0a,0x00},uintptr_t(&ConvertSight),nullptr},
@@ -185,7 +165,7 @@ bool Install(const Config& c,bool correctSightAspect){
         {0x52c5f7,5,{0xe8,0xd4,0xda,0x07,0x00},uintptr_t(&ScopeRing),nullptr},
         {0x52c60c,5,{0xe8,0x3f,0xf9,0xff,0xff},uintptr_t(&ScopeMarks),nullptr}
     };
-    const size_t hookCount=correctAspect?sizeof(hooks)/sizeof(hooks[0]):4;
+    const size_t hookCount=correctAspect?sizeof(hooks)/sizeof(hooks[0]):3;
     for(size_t i=0;i<hookCount;++i){auto& h=hooks[i];if(std::memcmp(reinterpret_cast<void*>(h.address),h.bytes,h.size))return false;}
     auto cleanup=[&](){for(auto& h:hooks)if(h.trampoline&&*h.trampoline){VirtualFree(*h.trampoline,0,MEM_RELEASE);*h.trampoline=nullptr;}};
     for(auto& h:hooks)if(h.trampoline){

@@ -13,6 +13,8 @@ uintptr_t Address(uintptr_t native) { return g_testImage + native - 0x00400000; 
 HWND WINAPI TestForeground() { return g_foreground; }
 HMODULE WINAPI TestModule(LPCWSTR) { return reinterpret_cast<HMODULE>(g_testImage); }
 DWORD WINAPI TestTicks() { return g_now; }
+BOOL WINAPI TestPerformanceFrequency(LARGE_INTEGER* value) { value->QuadPart = 1000; return TRUE; }
+BOOL WINAPI TestPerformanceCounter(LARGE_INTEGER* value) { value->QuadPart = g_now; return TRUE; }
 BOOL WINAPI TestProtect(LPVOID address, SIZE_T size, DWORD protection, PDWORD old) {
     if (g_failWrite && reinterpret_cast<uintptr_t>(address) == Address(0x004803EF)) return FALSE;
     return VirtualProtect(address, size, protection, old);
@@ -25,10 +27,14 @@ BOOL WINAPI TestProtect(LPVOID address, SIZE_T size, DWORD protection, PDWORD ol
 #define GetForegroundWindow TestForeground
 #define GetModuleHandleW TestModule
 #define GetTickCount TestTicks
+#define QueryPerformanceFrequency TestPerformanceFrequency
+#define QueryPerformanceCounter TestPerformanceCounter
 #define VirtualProtect TestProtect
 #include "../src/camera_position.cpp"
 #undef VirtualProtect
 #undef GetTickCount
+#undef QueryPerformanceCounter
+#undef QueryPerformanceFrequency
 #undef GetModuleHandleW
 #undef GetForegroundWindow
 
@@ -103,6 +109,7 @@ int main(int argc, char** argv) {
     Write(actor, 1); Write(actor + 0x24, 2); Write(actor + 0x4C, 3);
     Write(actor + 0x228, 0x123456); Write(actor + 0x224, 0x654321);
     const auto fast = [&](uint32_t preStep, Position p) {
+        g_now += 4;
         Pose(actor, p);
         WriteGame(0x00A0339C, preStep);
         Invoke(Address(0x004803EF), actor, 0);
@@ -115,27 +122,41 @@ int main(int argc, char** argv) {
     fast(10, {300, 400, 500});
     unsigned char actorBefore[0x29C] = {};
     std::memcpy(actorBefore, reinterpret_cast<void*>(actor), sizeof(actorBefore));
+    g_now += 2;
     Check(Apply(camera));
     const int offset = extrapolate ? 100 : -100;
     Check(camera[0] == 777 && camera[1] == 310 + offset &&
           camera[2] == 420 + offset && camera[3] == 530 + offset);
     Check(camera[4] == 17 && camera[5] == 18 && camera[6] == 19);
     Check(std::memcmp(actorBefore, reinterpret_cast<void*>(actor), sizeof(actorBefore)) == 0);
+    // The ground probe can change the support link between frames.
+    // Both position modes must keep their existing history on entry and exit.
+    const auto supportEpoch = GetHistoryEpoch();
+    for (uint32_t support : {1u, 0u}) {
+        Write(actor + 0x13C, support);
+        Invoke(Address(0x004BF08F), actor, 32);
+        camera[1] = 310;
+        Check(Apply(camera) && camera[1] == 310 + offset);
+        Check(GetHistoryEpoch() == supportEpoch);
+    }
+    g_now -= 2;
     if (extrapolate) {
         fast(11, {300, 400, 500});
         camera[1] = 310;
-        Check(Apply(camera) && camera[1] == 310);
+        Check(Apply(camera) && camera[1] == 510);
         fast(12, {100, 200, 300});
         camera[1] = 110;
-        Check(Apply(camera) && camera[1] == 10);
+        Check(Apply(camera) && camera[1] == 310);
         VirtualFree(image, 0, MEM_RELEASE);
         return 0;
     }
 
     // A non-player producer must not overwrite the player's history.
+    g_now += 2;
     Invoke(Address(0x004803EF), actor + 0x29C, 0);
     camera[1] = 310; camera[2] = 420; camera[3] = 530;
     Check(Apply(camera) && camera[1] == 210);
+    g_now -= 2;
     WriteGame(0x007F2DD0, 1); Check(!Apply(camera)); WriteGame(0x007F2DD0, 0);
     fast(11, {400, 500, 600}); Check(!Apply(camera));
     fast(12, {500, 600, 700}); Check(Apply(camera));
@@ -147,7 +168,7 @@ int main(int argc, char** argv) {
     const uint32_t epoch = GetHistoryEpoch();
     Write(actor + 8, 701); Check(!Apply(camera)); Check(GetHistoryEpoch() != epoch);
     fast(15, {800, 900, 1000}); fast(16, {900, 1000, 1100});
-    Write(actor + 0x13C, 1); Check(!Apply(camera)); Write(actor + 0x13C, 0);
+    Write(actor + 0x130, 1); Check(!Apply(camera)); Write(actor + 0x130, 0);
     fast(17, {1000, 1100, 1200}); fast(18, {1100, 1200, 1300});
     WriteGame(0x007C72BC, 1); Invoke(Address(0x004BF08F), actor, 32); Check(!Apply(camera));
     WriteGame(0x007C72BC, 0);
@@ -158,9 +179,11 @@ int main(int argc, char** argv) {
     Write(actor + 0x228, 0);
     WriteGame(0x009F374C, 30); Pose(actor, {1000, 2000, 3000}); Invoke(Address(0x00472E63), actor, 0);
     WriteGame(0x00A0339C, 1); Invoke(Address(0x004BF08F), actor, 32); Check(!Apply(camera));
+    g_now += 16;
     WriteGame(0x009F374C, 31); Pose(actor, {2000, 4000, 6000}); Invoke(Address(0x00472E63), actor, 0);
     WriteGame(0x00A0339C, 2); Invoke(Address(0x004BF08F), actor, 32);
     camera[1] = 2010; camera[2] = 4020; camera[3] = 6030;
+    g_now += 6;
     Check(Apply(camera) && camera[1] == 1385 && camera[2] == 2770 && camera[3] == 4155);
     Check(TryGetSimulationSerial(serial) && serial == 31);
     WriteGame(0x0096C290, 0xDEADBEEF); WriteGame(0x007F2DD4, 0xDEADBEEF);

@@ -11,8 +11,8 @@
 namespace aimpoint_editor {
 namespace {
 constexpr wchar_t PreviewClass[]=L"BhdAimpointPreview";
-enum { Count=600,Slot=601,Shape=602,Color=603,Size=604,Reset=605,GlowIntensity=606,GlowSize=607,GlowColor=608 };
-HWND page=nullptr,preview=nullptr,count=nullptr,slot=nullptr,shape=nullptr,color=nullptr,size=nullptr,reset=nullptr,sizeLabel=nullptr,glowIntensity=nullptr,glowIntensityLabel=nullptr,glowSize=nullptr,glowSizeLabel=nullptr,shapeColorLabel=nullptr,glowColor=nullptr,glowColorLabel=nullptr,glowHint=nullptr;
+enum { Slot=601,Shape=602,Color=603,Size=604,Reset=605,GlowIntensity=606,GlowSize=607,GlowColor=608 };
+HWND page=nullptr,preview=nullptr,slot=nullptr,shape=nullptr,color=nullptr,size=nullptr,reset=nullptr,sizeLabel=nullptr,glowIntensity=nullptr,glowIntensityLabel=nullptr,glowSize=nullptr,glowSizeLabel=nullptr,shapeColorLabel=nullptr,glowColor=nullptr,glowColorLabel=nullptr,glowHint=nullptr;
 HFONT font=nullptr;
 void(*changed)()=nullptr;
 aimpoint::Config current{},applied{};
@@ -66,10 +66,6 @@ HWND Control(const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int 
 }
 void Add(HWND combo,const wchar_t* text){SendMessageW(combo,CB_ADDSTRING,0,LPARAM(text));}
 void Sync(){
-    SendMessageW(count,CB_SETCURSEL,current.count-1,0);
-    SendMessageW(slot,CB_RESETCONTENT,0,0);
-    for(int i=0;i<current.count;++i){wchar_t label[16];swprintf_s(label,16,L"Slot %d",i+1);Add(slot,label);}
-    selected=aimpoint::ClampSlot(selected,current.count);
     SendMessageW(slot,CB_SETCURSEL,selected,0);
     const auto& s=current.slots[selected];
     SendMessageW(shape,CB_SETCURSEL,int(s.shape),0);
@@ -192,8 +188,7 @@ LRESULT CALLBACK PageProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_
         break;
     case WM_COMMAND:
         if(HIWORD(wp)==CBN_SELCHANGE){
-            if(LOWORD(wp)==Count)current.count=std::clamp(int(SendMessageW(count,CB_GETCURSEL,0,0))+1,1,3);
-            else if(LOWORD(wp)==Slot)selected=aimpoint::ClampSlot(int(SendMessageW(slot,CB_GETCURSEL,0,0)),current.count);
+            if(LOWORD(wp)==Slot)selected=aimpoint::ClampSlot(int(SendMessageW(slot,CB_GETCURSEL,0,0)));
             else if(LOWORD(wp)==Shape)current.slots[selected].shape=aimpoint::Shape(std::clamp(int(SendMessageW(shape,CB_GETCURSEL,0,0)),0,int(aimpoint::Shape::Triangle)));
             else break;
             Changed();return 0;
@@ -222,11 +217,9 @@ HWND Create(HWND parent,HFONT f,HFONT,void(*callback)()){
     WNDCLASSEXW cls{sizeof(cls)};cls.lpfnWndProc=PreviewProc;cls.hInstance=GetModuleHandleW(nullptr);
     cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.lpszClassName=PreviewClass;RegisterClassExW(&cls);
     page=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,0,0,0,0,parent,nullptr,GetModuleHandleW(nullptr),nullptr);
-    Control(L"STATIC",L"Available slots:",SS_LEFT,14,15,100,20);
-    count=Control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,116,10,70,140,Count);
-    for(auto v:{L"1",L"2",L"3"})Add(count,v);
-    Control(L"STATIC",L"Edit slot:",SS_LEFT,208,15,60,20);
-    slot=Control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,271,10,110,140,Slot);
+    Control(L"STATIC",L"Edit slot:",SS_LEFT,14,15,60,20);
+    slot=Control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,77,10,110,140,Slot);
+    for(int i=0;i<aimpoint::NativeSlotCount;++i){wchar_t label[16];swprintf_s(label,16,L"Slot %d",i+1);Add(slot,label);}
     Control(L"STATIC",L"Shape:",SS_LEFT,14,52,50,20);
     shape=Control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,64,47,124,220,Shape);
     for(auto v:{L"Original",L"Dot",L"Circle",L"Cross",L"Diamond",L"Square",L"Triangle"})Add(shape,v);
@@ -250,13 +243,13 @@ HWND Create(HWND parent,HFONT f,HFONT,void(*callback)()){
     SendMessageW(glowSize,TBM_SETRANGE,TRUE,MAKELONG(0,aimpoint::MaxGlowSize));
     SendMessageW(glowSize,TBM_SETTICFREQ,8,0);
     glowHint=Control(L"STATIC",L"Halo reach in logical pixels",SS_LEFT,14,120,230,20);
-    Control(L"STATIC",L"CAR15 / CAR15-M203. Use the in-game Aimpoint Brightness binding to cycle slots.",SS_LEFT,400,15,520,20);
+    Control(L"STATIC",L"CAR15 / CAR15-M203. Use the in-game Aimpoint Brightness binding to cycle slots.",SS_LEFT,208,15,520,20);
     preview=Control(PreviewClass,L"",WS_BORDER,0,0,1,1);
     body=Tga(IDR_AIMPOINT_BODY);glass=Tga(IDR_AIMPOINT_GLASS);dot=Tga(IDR_AIMPOINT_DOT);LoadBackground();
     SetWindowSubclass(page,PageProc,1,0);
     Sync();return page;
 }
-void Load(const wchar_t* path){current=applied=aimpoint::Load(path);selected=aimpoint::ClampSlot(1,current.count);Sync();}
+void Load(const wchar_t* path){current=applied=aimpoint::Load(path);selected=1;Sync();}
 bool Save(const wchar_t* path){if(!aimpoint::Save(path,current))return false;applied=current;return true;}
 bool Pending(){return !(current==applied);}
 void Destroy(){if(background)DeleteObject(background);background=nullptr;if(gdiplus)Gdiplus::GdiplusShutdown(gdiplus);gdiplus=0;}

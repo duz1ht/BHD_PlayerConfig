@@ -15,6 +15,7 @@ namespace high_frequency_camera {
 namespace {
 constexpr uintptr_t kLocalPlayer = 0x0096C290;
 constexpr uintptr_t kCameraTarget = 0x007F2DD4;
+constexpr size_t kMountOffset = 0x130;
 constexpr uintptr_t kCameraMode = 0x007F2DD0;
 constexpr uintptr_t kMouseEnabled = 0x009F20DC;
 constexpr uintptr_t kInvertMouse = 0x009F20E0;
@@ -107,7 +108,7 @@ bool UpdateIndependentLook() {
         Read<int>(kCameraMode) || !Read<int>(kMouseEnabled) ||
         Read<int>(0x00A3470C) || Read<int>(0x007C72BC) || Read<int>(0x008723A0) ||
         Read<int>(0x009F36BC) || !Read<int>(0x00F65504) || !Read<int>(0x00655D7C) ||
-        Read<uint8_t>(kSpecialCameraState) || Read<uint32_t>(player + 0x13C)) {
+        Read<uint8_t>(kSpecialCameraState) || Read<uintptr_t>(player + kMountOffset)) {
         g_look = {};
         return false;
     }
@@ -201,7 +202,8 @@ bool InstallIndependent() {
 
 bool IsRotationEnabled() { return g_enabled || g_independent; }
 
-bool Apply(void* sourceCamera) {
+bool Apply(void* sourceCamera, Adjustments* adjustments) {
+    if (adjustments) *adjustments = {};
     InterlockedExchange(&g_cameraPoseValid, 0);
     if (!IsRotationEnabled() && !camera_position::IsEnabled()) return false;
     if (sourceCamera == nullptr) {
@@ -228,9 +230,11 @@ bool Apply(void* sourceCamera) {
         g_presentationCameraPose[index] = g_simulationCameraPose[index];
     }
     const bool positionChanged = camera_position::Apply(sourceCamera);
+    if (adjustments) adjustments->positionApplied = positionChanged;
     auto* cameraYaw = reinterpret_cast<int32_t*>(camera + kCameraYawOffset);
     auto* cameraPitch = reinterpret_cast<int32_t*>(camera + kCameraPitchOffset);
     if (g_independent && UpdateIndependentLook()) {
+        if (adjustments) adjustments->rotationPath = "independent";
         const uint32_t yawOffset = g_look.yaw - g_look.observedYaw;
         const uint32_t pitchOffset = uint32_t(g_look.pitch) - uint32_t(g_look.observedPitch);
         *cameraYaw = static_cast<int32_t>(uint32_t(*cameraYaw) + yawOffset);
@@ -254,6 +258,7 @@ bool Apply(void* sourceCamera) {
     }
 
     const int32_t scale = CurrentViewScale();
+    if (adjustments) adjustments->rotationPath = "high_frequency";
     const int16_t yawCommand = static_cast<int16_t>(
         mouse_scaling_fix::PreviewScale(projectedX, scale, 0));
     const int32_t nativeY = Read<int32_t>(kInvertMouse) == 0 ? -projectedY : projectedY;

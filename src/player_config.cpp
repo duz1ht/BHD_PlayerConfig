@@ -36,7 +36,7 @@ struct Setting {
     bool telemetry = false;
 };
 
-constexpr std::array<Setting, 35> kSettings{{
+constexpr std::array<Setting, 36> kSettings{{
     {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
     {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
     {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
@@ -50,6 +50,7 @@ constexpr std::array<Setting, 35> kSettings{{
     {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false, false},
     {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
     {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
+    {L"CameraTelemetry", L"Camera telemetry", L"Records native and rendered camera position and rotation to CSV. Restart the game.", false, false, true},
     {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths remote on-foot movement and network corrections with a nominal 16 ms visual delay.", true, false},
     {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", true, false},
     {L"RemotePlayerInterpolationTelemetry", L"Remote player interpolation telemetry", L"Records remote movement, animation and network corrections to CSV. Restart the game.", false, false, true},
@@ -83,14 +84,14 @@ struct SettingCategory {
 constexpr std::array<SettingCategory, 10> kCategories{{
     {L"Display", 0, 4},
     {L"Mouse && Cursor", 4, 5},
-    {L"Camera && Viewmodel", 9, 4},
-    {L"Multiplayer", 13, 3},
-    {L"Audio", 16, 1},
-    {L"Movement", 17, 3},
-    {L"HUD", 20, 6},
-    {L"Fonts", 26, 1},
-    {L"Graphics && Performance", 27, 6},
-    {L"Menus", 33, 2},
+    {L"Camera && Viewmodel", 9, 5},
+    {L"Multiplayer", 14, 3},
+    {L"Audio", 17, 1},
+    {L"Movement", 18, 3},
+    {L"HUD", 21, 6},
+    {L"Fonts", 27, 1},
+    {L"Graphics && Performance", 28, 6},
+    {L"Menus", 34, 2},
 }};
 
 constexpr int kCategoryTopPadding = 26;

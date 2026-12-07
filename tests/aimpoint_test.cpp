@@ -8,10 +8,9 @@ uint32_t Sample(const Pixels& p,const Slot& s,int slot,float x,float y=0){
     return p[iy*TextureSize+ix];
 }
 int main(){
-    static_assert(NextSlot(0,1)==0&&NextSlot(1,2)==0&&NextSlot(2,3)==0);
-    static_assert(ClampSlot(2,1)==0&&ClampSlot(2,2)==1);
+    static_assert(NativeSlotCount==3&&ClampSlot(-1)==0&&ClampSlot(2)==2&&ClampSlot(3)==2);
     static_assert(NativeExtent(0)==14&&NativeExtent(1)==22&&NativeExtent(2)==30);
-    Config c;if(!c.Native())return 1;c.count=2;if(c.Native())return 2;
+    Config c;if(!c.Native())return 1;
     Slot s{Shape::Dot,0x00ff00,60,0,3};auto p=Generate(s,1);
     if((Sample(p,s,1,0)&0xffffff)!=0x00ff00||(p[0]&0xffffff))return 3;
     s.shape=Shape::Circle;p=Generate(s,1);
@@ -58,7 +57,10 @@ int main(){
     WritePrivateProfileStringW(L"Aimpoint",L"Slot1GlowSize",L"100",path);
     WritePrivateProfileStringW(L"Aimpoint",L"Slot1Color",L"1193046",path);
     WritePrivateProfileStringW(L"Aimpoint",L"Slot1Size",L"7",path);
+    WritePrivateProfileStringW(L"Aimpoint",L"Slots",L"1",path);
+    WritePrivateProfileStringW(L"Aimpoint",L"Slot3Shape",L"6",path);
     const auto migrated=Load(path);
-    const bool ok=migrated.slots[0].sizeSteps==70&&migrated.slots[0].glowIntensity==67&&migrated.slots[0].glowSize==4&&migrated.slots[0].glowRgb==0x123456&&Save(path,c)&&Load(path)==c;
+    const bool ok=migrated.slots[0].sizeSteps==70&&migrated.slots[0].glowIntensity==67&&migrated.slots[0].glowSize==4&&migrated.slots[0].glowRgb==0x123456&&
+        migrated.slots[2].shape==Shape::Triangle&&Save(path,c)&&Load(path)==c;
     DeleteFileW(path);return ok?0:6;
 }

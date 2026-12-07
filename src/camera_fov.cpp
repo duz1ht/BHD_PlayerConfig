@@ -4,8 +4,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <limits>
+#include <share.h>
 
 #include "camera_fov_math.h"
 #if defined(_MSC_VER)
@@ -29,6 +33,7 @@ constexpr uintptr_t kTargetFovRva = 0x007635A4;
 constexpr uintptr_t kCameraModeRva = 0x003F2DD0;
 constexpr uintptr_t kRenderWidthRva = 0x005F72C0;
 constexpr uintptr_t kRenderHeightRva = 0x005F72C4;
+constexpr uintptr_t kSimulationTickRva = 0x005F374C;
 constexpr size_t kCameraFovOffset = 0x3C;
 constexpr size_t kHookLength = 9;
 
@@ -44,6 +49,9 @@ BuildCameraFn g_originalBuildCamera = nullptr;
 uintptr_t g_moduleBase = 0;
 bool g_installed = false;
 bool g_fovEnabled = false;
+bool g_cameraTelemetry = false;
+const char* g_rotationMode = "original";
+const char* g_positionMode = "original";
 LONG g_cachedWidth = -1;
 LONG g_cachedHeight = -1;
 int32_t g_cachedFirstPersonFov = kVanillaFovQ16;
@@ -80,6 +88,57 @@ bool WriteRelativeJump(unsigned char *output, const void *target) {
     return true;
 }
 
+FILE* OpenCameraTelemetry() {
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (!length || length >= MAX_PATH) return nullptr;
+    auto* slash = wcsrchr(path, L'\\');
+    if (!slash) return nullptr;
+    slash[1] = 0;
+    if (wcslen(path) + 90 >= MAX_PATH) return nullptr;
+    wcscat_s(path, MAX_PATH, L"CameraTelemetry");
+    if (!CreateDirectoryW(path, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return nullptr;
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    const size_t end = wcslen(path);
+    swprintf_s(path + end, MAX_PATH - end, L"\\camera_%04u%02u%02u_%02u%02u%02u_%lu.csv",
+               unsigned(time.wYear), unsigned(time.wMonth), unsigned(time.wDay),
+               unsigned(time.wHour), unsigned(time.wMinute), unsigned(time.wSecond), GetCurrentProcessId());
+    auto* file = _wfsopen(path, L"wb", _SH_DENYWR);
+    if (file) {
+        std::setvbuf(file, nullptr, _IOFBF, 65536);
+        std::fputs("sample,time_ms,sim_tick,camera_mode,rotation_mode,rotation_path,position_mode,position_applied,"
+                   "native_x,native_y,native_z,native_yaw,native_pitch,native_roll,"
+                   "visual_x,visual_y,visual_z,visual_yaw,visual_pitch,visual_roll\n", file);
+        std::fflush(file);
+    }
+    return file;
+}
+
+void LogCamera(const void* nativeCamera, const void* presentationCamera, int cameraMode,
+               const high_frequency_camera::Adjustments& adjustments) {
+    using Clock = std::chrono::steady_clock;
+    static FILE* file = OpenCameraTelemetry();
+    if (!file) return;
+    const auto now = Clock::now();
+    static const auto start = now;
+    static auto lastFlush = now;
+    static uint32_t sample = 0;
+    int32_t native[6], visual[6];
+    std::memcpy(native, static_cast<const unsigned char*>(nativeCamera) + sizeof(int32_t), sizeof(native));
+    std::memcpy(visual, static_cast<const unsigned char*>(presentationCamera) + sizeof(int32_t), sizeof(visual));
+    const auto tick = *reinterpret_cast<const volatile uint32_t*>(g_moduleBase + kSimulationTickRva);
+    const double timeMs = std::chrono::duration<double, std::milli>(now - start).count();
+    std::fprintf(file, "%u,%.3f,%u,%d,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+                 ++sample, timeMs, tick, cameraMode, g_rotationMode, adjustments.rotationPath,
+                 g_positionMode, int(adjustments.positionApplied), native[0], native[1], native[2],
+                 native[3], native[4], native[5], visual[0], visual[1], visual[2], visual[3], visual[4], visual[5]);
+    if (now - lastFlush >= std::chrono::seconds(1)) {
+        std::fflush(file);
+        lastFlush = now;
+    }
+}
+
 void __cdecl HookBuildCamera(void *destinationCamera, void *sourceCamera) {
 #if defined(_MSC_VER)
     const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
@@ -90,13 +149,14 @@ void __cdecl HookBuildCamera(void *destinationCamera, void *sourceCamera) {
     alignas(16) unsigned char privateCamera[0x40] = {};
     const bool mainRendererCamera = caller == g_moduleBase + kMainRendererReturnRva;
     void* effectiveCamera = sourceCamera;
+    high_frequency_camera::Adjustments adjustments;
     if (mainRendererCamera) {
         high_frequency_viewmodel::ObserveNativeScopeState();
     }
     if (mainRendererCamera && sourceCamera != nullptr) {
         std::memcpy(privateCamera, sourceCamera, sizeof(privateCamera));
         effectiveCamera = privateCamera;
-        high_frequency_camera::Apply(effectiveCamera);
+        high_frequency_camera::Apply(effectiveCamera, g_cameraTelemetry ? &adjustments : nullptr);
     }
     int32_t* cameraFov = effectiveCamera == nullptr ? nullptr : reinterpret_cast<int32_t*>(
         static_cast<unsigned char*>(effectiveCamera) + kCameraFovOffset);
@@ -113,6 +173,9 @@ void __cdecl HookBuildCamera(void *destinationCamera, void *sourceCamera) {
         *currentFov == kVanillaFovQ16 && *targetFov == kVanillaFovQ16 &&
         *cameraFov == kVanillaFovQ16;
     if (overrideFov) *cameraFov = GetCorrectedFov();
+    if (g_cameraTelemetry && mainRendererCamera && sourceCamera) {
+        LogCamera(sourceCamera, effectiveCamera, *cameraMode, adjustments);
+    }
     g_originalBuildCamera(destinationCamera, effectiveCamera);
 
 }
@@ -155,10 +218,15 @@ bool InstallHook(unsigned char *hook) {
 } // namespace
 
 bool Install(bool enabled, bool highFrequencyCameraEnabled, bool independentRotation,
-             camera_position::Mode cameraPositionMode) {
+             camera_position::Mode cameraPositionMode, bool cameraTelemetry) {
     g_fovEnabled = enabled;
+    g_cameraTelemetry = cameraTelemetry;
+    g_rotationMode = independentRotation ? "independent" :
+        highFrequencyCameraEnabled ? "high_frequency" : "original";
+    g_positionMode = cameraPositionMode == camera_position::Mode::Interpolation ? "interpolation" :
+        cameraPositionMode == camera_position::Mode::Extrapolation ? "extrapolation" : "original";
     high_frequency_camera::SetEnabled(false);
-    if (!enabled && !highFrequencyCameraEnabled && !independentRotation &&
+    if (!enabled && !highFrequencyCameraEnabled && !independentRotation && !cameraTelemetry &&
         cameraPositionMode == camera_position::Mode::Disabled) {
         return false;
     }
