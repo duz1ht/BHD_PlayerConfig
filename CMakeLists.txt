@@ -37,6 +37,7 @@ add_executable(bhd_player_config WIN32
     src/name_editor.cpp
     src/crosshair_editor.cpp
     src/aimpoint_editor.cpp
+    src/editor_preview.cpp
     src/aimpoint_config.cpp
     src/crosshair_presets.cpp
     src/crosshair_tga.cpp
@@ -55,6 +56,19 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(telemetry_csv_test tests/telemetry_csv_test.cpp)
+    target_include_directories(telemetry_csv_test PRIVATE src)
+    target_compile_features(telemetry_csv_test PRIVATE cxx_std_17)
+    target_compile_definitions(telemetry_csv_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME telemetry_csv COMMAND telemetry_csv_test)
+
+    add_executable(patch_settings_test tests/patch_settings_test.cpp)
+    target_include_directories(patch_settings_test PRIVATE src)
+    target_compile_features(patch_settings_test PRIVATE cxx_std_17)
+    target_compile_definitions(patch_settings_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(patch_settings_test PRIVATE shlwapi)
+    add_test(NAME patch_settings COMMAND patch_settings_test)
+
     add_executable(sight_aspect_ratio_test tests/sight_aspect_ratio_test.cpp)
     target_include_directories(sight_aspect_ratio_test PRIVATE src)
     target_compile_features(sight_aspect_ratio_test PRIVATE cxx_std_17)

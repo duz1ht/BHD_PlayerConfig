@@ -1,21 +1,22 @@
 #include <windows.h>
 #include <commctrl.h>
-#include <shlwapi.h>
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 #include "player_config_resource.h"
 #include "crosshair_editor.h"
 #include "aimpoint_editor.h"
 #include "name_editor.h"
-#include "hud_aspect_ratio.h"
+#include "patch_settings.h"
 
 namespace {
+using patch_settings::CameraRotation;
+using patch_settings::Toggle;
+
 constexpr wchar_t kWindowClass[] = L"BhdPlayerConfigWindow";
 constexpr wchar_t kSettingsPageClass[] = L"BhdSettingsPage";
-constexpr wchar_t kIniName[] = L"bhd_player_config.ini";
-constexpr wchar_t kSection[] = L"PatchGroups";
 constexpr int kTabId = 100;
 constexpr int kApplyId = 101;
 constexpr int kLoadCrosshairId = 102;
@@ -24,56 +25,62 @@ constexpr int kHudAspectId = 104;
 constexpr int kFirstSettingId = 1000;
 constexpr int kFirstRecommendationId = 3000;
 constexpr int kFirstTelemetryLabelId = 4000;
-constexpr size_t kCameraRotationSetting = 9;
-constexpr wchar_t kIndependentRotationKey[] = L"IndependentCameraRotation";
 
 struct Setting {
-    const wchar_t* key;
+    std::optional<Toggle> toggle;
     const wchar_t* title;
     const wchar_t* description;
-    bool defaultValue;
     bool recommended;
     bool telemetry = false;
 };
 
 constexpr std::array<Setting, 36> kSettings{{
-    {L"BorderlessFullscreen", L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", true, false},
-    {L"ForceDesktopResolution", L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", true, false},
-    {L"UseCorrectAspectFOV", L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true, true},
-    {L"AdaptiveScreenCenter", L"Adaptive screen center", L"Uses the game window center for the original mouse input routine.", true, true},
-    {L"RawMouseInput", L"Raw mouse input", L"Uses Windows Raw Input for relative mouse movement.", true, true},
-    {L"MouseScalingFix", L"Mouse scaling fix", L"Corrects fixed-point rounding, especially while scoped.", true, true},
-    {L"MousescaleFix", L"Mousescale fix", L"Makes queries safe and preserves command changes across mission loads.", true, true},
-    {L"ScaleCursorClipToResolution", L"Scale cursor confinement", L"Uses the current resolution for cursor confinement bounds.", true, true},
-    {L"RestoreCursorClip", L"Restore cursor confinement", L"Restores confinement after focus, display or window changes.", true, true},
-    {L"HighFrequencyCamera", L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", false, false},
-    {L"HighFrequencyCameraPosition", L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false, false},
-    {L"HighFrequencyCameraPositionExtrapolation", L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", true, false},
-    {L"HighFrequencyViewmodel", L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", true, false},
-    {L"CameraTelemetry", L"Camera telemetry", L"Records native and rendered camera position and rotation to CSV. Restart the game.", false, false, true},
-    {L"RemotePlayerInterpolation", L"Remote player interpolation", L"Smooths remote on-foot movement and network corrections with a nominal 16 ms visual delay.", true, false},
-    {L"RemotePlayerAnimationInterpolation", L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", true, false},
-    {L"RemotePlayerInterpolationTelemetry", L"Remote player interpolation telemetry", L"Records remote movement, animation and network corrections to CSV. Restart the game.", false, false, true},
-    {L"AudioVolumeFix", L"Audio volume fix", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true, true},
-    {L"SmoothAnimationBlendInterruptions", L"Smooth animation blend interruptions", L"Starts interrupted movement blends from the current pose and displacement.", true, true},
-    {L"AdaptiveBlendDuration", L"Adaptive blend duration", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true, true},
-    {L"PreserveNativeMovementTaps", L"Preserve native movement taps", L"Preserves original movement for isolated and consecutive taps from idle.", true, true},
-    {L"PixelPerfectCrosshair", L"Pixel-perfect crosshair", L"Draws the crosshair at its native texture size.", true, false},
-    {L"SightAspectRatioCorrection", L"Sight aspect ratio correction", L"Preserves the proportions of weapon sights, Aimpoints, glow and scope reticles.", true, false},
-    {L"RadarPSPLabels", L"Radar PSP labels", L"Displays Tactical Map letters on visible PSP icons in the radar.", true, false},
-    {L"RadarPSPLabelsExtended", L"Extended radar PSP labels", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", true, false},
-    {L"RadarViewportFix", L"Radar viewport fix", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", true, false},
-    {L"FriendlyTagsCrosshairFade", L"Friendly tags crosshair fade", L"Reduces friendly tag opacity near the crosshair while preserving native distance fading.", true, false},
-    {L"AllowHighResolutionFonts", L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true, true},
-    {L"ParticleVertexWriteOnlyFix", L"Particle vertex buffer write-only fix", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true, true},
-    {L"ParticleDepthSortOptimization", L"Particle depth sort optimization", L"Speeds up transparent particle sorting while retaining native ordering.", true, false},
-    {L"ParticleBatchingOptimization", L"Particle batching optimization", L"Groups consecutive particles with identical rendering materials without reordering them.", true, false},
-    {L"ParticleBatchingTelemetry", L"Particle batching telemetry", L"Collects diagnostic counters for particle batching. Disable for clean benchmarks.", false, false, true},
-    {L"ParticleBufferUploadOptimization", L"Particle buffer upload optimization", L"Uploads particle geometry in larger batches while preserving native draw order.", true, false},
-    {L"ParticleBufferUploadTelemetry", L"Particle buffer upload telemetry", L"Collects diagnostic counters for particle buffer uploads. Disable for clean benchmarks.", false, false, true},
-    {L"UnlockMenusFPS", L"Unlock menus FPS", L"Removes the native menu frame cap; multiplayer host FPS remains capped.", true, false},
-    {L"HighFrequencyMenuCursor", L"High-frequency menu cursor", L"Updates the menu cursor every rendered frame using Raw Input when available.", true, false},
+    {Toggle::BorderlessFullscreen, L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", false},
+    {Toggle::ForceDesktopResolution, L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", false},
+    {Toggle::UseCorrectAspectFOV, L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true},
+    {Toggle::AdaptiveScreenCenter, L"Adaptive screen center", L"Uses the game window center for the original mouse input routine.", true},
+    {Toggle::RawMouseInput, L"Raw mouse input", L"Uses Windows Raw Input for relative mouse movement.", true},
+    {Toggle::MouseScalingFix, L"Mouse scaling fix", L"Corrects fixed-point rounding, especially while scoped.", true},
+    {Toggle::MousescaleFix, L"Mousescale fix", L"Makes queries safe and preserves command changes across mission loads.", true},
+    {Toggle::ScaleCursorClipToResolution, L"Scale cursor confinement", L"Uses the current resolution for cursor confinement bounds.", true},
+    {Toggle::RestoreCursorClip, L"Restore cursor confinement", L"Restores confinement after focus, display or window changes.", true},
+    {std::nullopt, L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", false},
+    {Toggle::HighFrequencyCameraPosition, L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false},
+    {Toggle::HighFrequencyCameraPositionExtrapolation, L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", false},
+    {Toggle::HighFrequencyViewmodel, L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", false},
+    {Toggle::CameraTelemetry, L"Camera telemetry", L"Records native and rendered camera position and rotation to CSV. Restart the game.", false, true},
+    {Toggle::RemotePlayerInterpolation, L"Remote player interpolation", L"Smooths remote on-foot movement and network corrections with a nominal 16 ms visual delay.", false},
+    {Toggle::RemotePlayerAnimationInterpolation, L"Remote player animation interpolation", L"Smooths the poses of remote players on foot between game updates.", false},
+    {Toggle::RemotePlayerInterpolationTelemetry, L"Remote player interpolation telemetry", L"Records remote movement, animation and network corrections to CSV. Restart the game.", false, true},
+    {Toggle::AudioVolumeFix, L"Audio volume fix", L"Preserves the balance of layered sound effects, dialogue and rotor sounds when reducing volume.", true},
+    {Toggle::SmoothAnimationBlendInterruptions, L"Smooth animation blend interruptions", L"Starts interrupted movement blends from the current pose and displacement.", true},
+    {Toggle::AdaptiveBlendDuration, L"Adaptive blend duration", L"Shortens interrupted blends based on the existing target weight. Requires smooth blend interruptions.", true},
+    {Toggle::PreserveNativeMovementTaps, L"Preserve native movement taps", L"Preserves original movement for isolated and consecutive taps from idle.", true},
+    {Toggle::PixelPerfectCrosshair, L"Pixel-perfect crosshair", L"Draws the crosshair at its native texture size.", false},
+    {Toggle::SightAspectRatioCorrection, L"Sight aspect ratio correction", L"Preserves the proportions of weapon sights, Aimpoints, glow and scope reticles.", false},
+    {Toggle::RadarPSPLabels, L"Radar PSP labels", L"Displays Tactical Map letters on visible PSP icons in the radar.", false},
+    {Toggle::RadarPSPLabelsExtended, L"Extended radar PSP labels", L"Draws PSP letters above the compass ring, with off-radar bearings at 70% opacity. Requires Radar PSP labels.", false},
+    {Toggle::RadarViewportFix, L"Radar viewport fix", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", false},
+    {Toggle::FriendlyTagsCrosshairFade, L"Friendly tags crosshair fade", L"Reduces friendly tag opacity near the crosshair while preserving native distance fading.", false},
+    {Toggle::AllowHighResolutionFonts, L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true},
+    {Toggle::ParticleVertexWriteOnlyFix, L"Particle vertex buffer write-only fix", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true},
+    {Toggle::ParticleDepthSortOptimization, L"Particle depth sort optimization", L"Speeds up transparent particle sorting while retaining native ordering.", false},
+    {Toggle::ParticleBatchingOptimization, L"Particle batching optimization", L"Groups consecutive particles with identical rendering materials without reordering them.", false},
+    {Toggle::ParticleBatchingTelemetry, L"Particle batching telemetry", L"Collects diagnostic counters for particle batching. Disable for clean benchmarks.", false, true},
+    {Toggle::ParticleBufferUploadOptimization, L"Particle buffer upload optimization", L"Uploads particle geometry in larger batches while preserving native draw order.", false},
+    {Toggle::ParticleBufferUploadTelemetry, L"Particle buffer upload telemetry", L"Collects diagnostic counters for particle buffer uploads. Disable for clean benchmarks.", false, true},
+    {Toggle::UnlockMenusFPS, L"Unlock menus FPS", L"Removes the native menu frame cap; multiplayer host FPS remains capped.", false},
+    {Toggle::HighFrequencyMenuCursor, L"High-frequency menu cursor", L"Updates the menu cursor every rendered frame using Raw Input when available.", false},
 }};
+
+constexpr size_t CameraRotationIndex() {
+    for (size_t i = 0; i < kSettings.size(); ++i) {
+        if (!kSettings[i].toggle) return i;
+    }
+    return kSettings.size();
+}
+constexpr size_t kCameraRotationSetting = CameraRotationIndex();
+static_assert(kCameraRotationSetting < kSettings.size());
 
 struct SettingCategory {
     const wchar_t* title;
@@ -99,28 +106,40 @@ constexpr int kSettingRowHeight = 54;
 constexpr int kCategoryBottomPadding = 10;
 constexpr int kCategoryGap = 12;
 
+enum class Tab { Settings, Crosshair, Aimpoint, Hud, NameEditor, Count };
+
+struct TabPage {
+    const wchar_t* title;
+    HWND window = nullptr;
+};
+
+std::array<TabPage, static_cast<size_t>(Tab::Count)> gPages{{
+    {L"Settings"}, {L"Crosshair"}, {L"Aimpoint"}, {L"HUD"}, {L"Name Editor"},
+}};
+Tab gActiveTab = Tab::Settings;
+
+HWND& Page(Tab tab) {
+    return gPages[static_cast<size_t>(tab)].window;
+}
+
+struct SettingControls {
+    HWND input = nullptr;
+    HWND description = nullptr;
+    HWND label = nullptr;
+    int titleWidth = 0;
+    bool applied = false;
+};
+
 HWND gTab = nullptr;
-HWND gSettingsPage = nullptr;
 HWND gSettingsScrollbar = nullptr;
-HWND gCrosshairPage = nullptr;
-HWND gAimpointPage = nullptr;
-HWND gHudPage = nullptr;
-HWND gNamePage = nullptr;
 HWND gHudAspect = nullptr;
 int gAppliedHudAspect = int(hud_aspect_ratio::DefaultMode);
 HWND gStatus = nullptr;
 HFONT gFont = nullptr;
 HFONT gBoldFont = nullptr;
 wchar_t gIniPath[MAX_PATH] = {};
-std::array<HWND, kSettings.size()> gSettingCheckboxes{};
-std::array<HWND, kSettings.size()> gSettingDescriptions{};
-std::array<HWND, kSettings.size()> gRecommendationLabels{};
-std::array<HWND, kSettings.size()> gTelemetryLabels{};
-std::array<int, kSettings.size()> gSettingTitleWidths{};
-std::array<bool, kSettings.size()> gAppliedSettings{};
-enum CameraRotation { OriginalRotation, HighFrequencyRotation, IndependentRotation };
-int gAppliedCameraRotation = IndependentRotation;
-bool gCameraRotationConflict = false;
+std::array<SettingControls, kSettings.size()> gSettingControls{};
+patch_settings::CameraRotationSetting gAppliedCameraRotation{};
 int gSettingsScrollPosition = 0;
 int gWheelRemainder = 0;
 
@@ -138,33 +157,24 @@ HWND MakeControl(HWND parent, const wchar_t* className, const wchar_t* text, DWO
     return control;
 }
 
-void BuildIniPath() {
-    const DWORD length = GetModuleFileNameW(nullptr, gIniPath, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) {
-        lstrcpynW(gIniPath, L".\\bhd_player_config.ini", MAX_PATH);
-        return;
-    }
-    PathRemoveFileSpecW(gIniPath);
-    PathAppendW(gIniPath, kIniName);
-}
-
 void SetStatus(const wchar_t* text) {
     SetWindowTextW(gStatus, text);
 }
 
 bool SettingEnabled(size_t index) {
-    return IsDlgButtonChecked(gSettingsPage, kFirstSettingId + static_cast<int>(index)) == BST_CHECKED;
+    return SendMessageW(gSettingControls[index].input, BM_GETCHECK, 0, 0) == BST_CHECKED;
 }
 
-int SelectedCameraRotation() {
-    return static_cast<int>(SendMessageW(gSettingCheckboxes[kCameraRotationSetting], CB_GETCURSEL, 0, 0));
+CameraRotation SelectedCameraRotation() {
+    return static_cast<CameraRotation>(
+        SendMessageW(gSettingControls[kCameraRotationSetting].input, CB_GETCURSEL, 0, 0));
 }
 
 bool HasPendingSettings() {
-    if (gCameraRotationConflict || SelectedCameraRotation() != gAppliedCameraRotation) return true;
+    if (gAppliedCameraRotation.conflictingKeys || SelectedCameraRotation() != gAppliedCameraRotation.mode) return true;
     for (size_t index = 0; index < kSettings.size(); ++index) {
         if (index == kCameraRotationSetting) continue;
-        if (SettingEnabled(index) != gAppliedSettings[index]) return true;
+        if (SettingEnabled(index) != gSettingControls[index].applied) return true;
     }
     return false;
 }
@@ -175,11 +185,16 @@ int HudAspectMode() {
 }
 
 void UpdateApplyButton() {
-    const int selected = TabCtrl_GetCurSel(gTab);
-    EnableWindow(GetDlgItem(GetParent(gTab), kApplyId),
-                 selected == 1 || (selected == 0 && HasPendingSettings()) ||
-                 (selected == 2 && aimpoint_editor::Pending()) ||
-                 (selected == 3 && HudAspectMode() != gAppliedHudAspect) || (selected == 4 && name_editor::Pending()));
+    bool enabled = false;
+    switch (gActiveTab) {
+        case Tab::Settings: enabled = HasPendingSettings(); break;
+        case Tab::Crosshair: enabled = true; break;
+        case Tab::Aimpoint: enabled = aimpoint_editor::Pending(); break;
+        case Tab::Hud: enabled = HudAspectMode() != gAppliedHudAspect; break;
+        case Tab::NameEditor: enabled = name_editor::Pending(); break;
+        case Tab::Count: break;
+    }
+    EnableWindow(GetDlgItem(GetParent(gTab), kApplyId), enabled);
 }
 
 void NameChanged() { UpdateApplyButton(); SetStatus(name_editor::Status()); }
@@ -190,28 +205,19 @@ void AimpointChanged() {
 
 void LoadSettings(bool defaultsOnly) {
     for (size_t index = 0; index < kSettings.size(); ++index) {
-        const auto& setting = kSettings[index];
-        const bool enabled = defaultsOnly
-            ? setting.defaultValue
-            : GetPrivateProfileIntW(kSection, setting.key, setting.defaultValue ? 1 : 0, gIniPath) != 0;
         if (index == kCameraRotationSetting) {
-            // Preserve explicit legacy selections; use Independent when neither key exists.
-            const bool hasLegacyRotation = GetPrivateProfileIntW(kSection, setting.key, 2, gIniPath) != 2;
-            const bool independent = defaultsOnly ||
-                GetPrivateProfileIntW(kSection, kIndependentRotationKey,
-                                      hasLegacyRotation ? 0 : 1, gIniPath) != 0;
-            const int rotation = independent ? IndependentRotation :
-                (enabled ? HighFrequencyRotation : OriginalRotation);
-            if (!defaultsOnly) {
-                gAppliedCameraRotation = rotation;
-                gCameraRotationConflict = enabled && independent;
-            }
-            SendMessageW(gSettingCheckboxes[index], CB_SETCURSEL, rotation, 0);
+            const auto rotation = defaultsOnly ? patch_settings::CameraRotationSetting{} :
+                patch_settings::ReadCameraRotation(gIniPath);
+            if (!defaultsOnly) gAppliedCameraRotation = rotation;
+            SendMessageW(gSettingControls[index].input, CB_SETCURSEL, static_cast<int>(rotation.mode), 0);
             continue;
         }
-        if (!defaultsOnly) gAppliedSettings[index] = enabled;
-        CheckDlgButton(gSettingsPage, kFirstSettingId + static_cast<int>(index),
-                       enabled ? BST_CHECKED : BST_UNCHECKED);
+        const auto toggle = *kSettings[index].toggle;
+        const bool enabled = defaultsOnly ? patch_settings::Describe(toggle).defaultValue :
+            patch_settings::ReadToggle(gIniPath, toggle);
+        if (!defaultsOnly) gSettingControls[index].applied = enabled;
+        SendMessageW(gSettingControls[index].input, BM_SETCHECK,
+                     enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     }
     UpdateApplyButton();
     SetStatus(defaultsOnly
@@ -224,28 +230,20 @@ void SaveSettings(HWND owner) {
     bool saved = true;
     for (size_t index = 0; index < kSettings.size(); ++index) {
         if (index == kCameraRotationSetting) {
-            const int rotation = SelectedCameraRotation();
-            if (rotation == gAppliedCameraRotation && !gCameraRotationConflict) continue;
-            const bool independent = rotation == IndependentRotation;
-            // Write the inactive key first so switching modes cannot enable both.
-            const auto* firstKey = independent ? kSettings[index].key : kIndependentRotationKey;
-            const auto* secondKey = independent ? kIndependentRotationKey : kSettings[index].key;
-            if (WritePrivateProfileStringW(kSection, firstKey, L"0", gIniPath) &&
-                WritePrivateProfileStringW(kSection, secondKey,
-                    rotation == OriginalRotation ? L"0" : L"1", gIniPath)) {
-                gAppliedCameraRotation = rotation;
-                gCameraRotationConflict = false;
+            const auto rotation = SelectedCameraRotation();
+            if (rotation == gAppliedCameraRotation.mode && !gAppliedCameraRotation.conflictingKeys) continue;
+            if (patch_settings::WriteCameraRotation(gIniPath, rotation)) {
+                gAppliedCameraRotation = {rotation, false};
             } else {
-                gCameraRotationConflict = true;
+                gAppliedCameraRotation.conflictingKeys = true;
                 saved = false;
             }
             continue;
         }
         const bool enabled = SettingEnabled(index);
-        if (enabled == gAppliedSettings[index]) continue;
-        if (WritePrivateProfileStringW(kSection, kSettings[index].key,
-                                       enabled ? L"1" : L"0", gIniPath)) {
-            gAppliedSettings[index] = enabled;
+        if (enabled == gSettingControls[index].applied) continue;
+        if (patch_settings::WriteToggle(gIniPath, *kSettings[index].toggle, enabled)) {
+            gSettingControls[index].applied = enabled;
         } else {
             saved = false;
         }
@@ -264,9 +262,7 @@ void SaveSettings(HWND owner) {
 }
 
 void LoadHudAspect() {
-    const auto mode=hud_aspect_ratio::ResolveMode(
-        static_cast<int>(GetPrivateProfileIntW(kSection, L"HUDAspectMode", -1, gIniPath)),
-        static_cast<int>(GetPrivateProfileIntW(kSection, L"PreserveHUDAspectRatio", -1, gIniPath)));
+    const auto mode = patch_settings::ReadHudAspectMode(gIniPath);
     gAppliedHudAspect=int(mode);
     SendMessageW(gHudAspect, CB_SETCURSEL, hud_aspect_ratio::ModeToSelection(mode), 0);
 }
@@ -274,8 +270,7 @@ void LoadHudAspect() {
 void SaveHudAspect(HWND owner) {
     const int selected = HudAspectMode();
     if (selected<0 || selected>5 || selected == gAppliedHudAspect) return;
-    const wchar_t value[]={wchar_t(L'0'+selected),L'\0'};
-    if (WritePrivateProfileStringW(kSection, L"HUDAspectMode", value, gIniPath)) {
+    if (patch_settings::WriteHudAspectMode(gIniPath, static_cast<hud_aspect_ratio::Mode>(selected))) {
         gAppliedHudAspect = selected;
         WritePrivateProfileStringW(nullptr, nullptr, nullptr, gIniPath);
         SetStatus(L"Applied. Restart the game to use the new settings.");
@@ -297,26 +292,32 @@ LRESULT CALLBACK HudPageProc(HWND page, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
 
 void ShowSelectedTab() {
     const int selected = TabCtrl_GetCurSel(gTab);
-    HWND window = GetParent(gTab);
-    ShowWindow(gSettingsPage, selected == 0 ? SW_SHOW : SW_HIDE);
-    ShowWindow(gCrosshairPage, selected == 1 ? SW_SHOW : SW_HIDE);
-    ShowWindow(gAimpointPage, selected == 2 ? SW_SHOW : SW_HIDE);
-    ShowWindow(gHudPage, selected == 3 ? SW_SHOW : SW_HIDE);
-    ShowWindow(gNamePage, selected == 4 ? SW_SHOW : SW_HIDE);
+    if (selected < 0 || selected >= static_cast<int>(Tab::Count)) return;
+    gActiveTab = static_cast<Tab>(selected);
+    const HWND activePage = Page(gActiveTab);
+    for (const auto& page : gPages) {
+        ShowWindow(page.window, page.window == activePage ? SW_SHOW : SW_HIDE);
+    }
     // Keep the active sibling page above the tab background.
-    HWND activePage = selected == 0 ? gSettingsPage :
-                      selected == 1 ? gCrosshairPage : selected == 2 ? gAimpointPage : selected == 3 ? gHudPage : gNamePage;
     SetWindowPos(activePage, HWND_TOP, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    ShowWindow(gStatus, selected != 1 ? SW_SHOW : SW_HIDE);
-    if (selected == 2) AimpointChanged();
-    if (selected == 4) { name_editor::Activate(); NameChanged(); }
-    if (selected == 3) SetStatus(HudAspectMode() != gAppliedHudAspect ? L"Changes pending. Click Apply." : L"No pending changes.");
-    ShowWindow(GetDlgItem(window, kDefaultsId), selected == 0 ? SW_SHOW : SW_HIDE);
+
+    if (gActiveTab == Tab::Aimpoint) {
+        SetStatus(aimpoint_editor::Pending() ? L"Changes pending. Click Apply." : L"No pending changes.");
+    } else if (gActiveTab == Tab::NameEditor) {
+        name_editor::Activate();
+        SetStatus(name_editor::Status());
+    } else if (gActiveTab == Tab::Hud) {
+        SetStatus(HudAspectMode() != gAppliedHudAspect ? L"Changes pending. Click Apply." : L"No pending changes.");
+    }
+
+    const HWND window = GetParent(gTab);
+    const bool crosshair = gActiveTab == Tab::Crosshair;
+    ShowWindow(gStatus, crosshair ? SW_HIDE : SW_SHOW);
+    ShowWindow(GetDlgItem(window, kDefaultsId), gActiveTab == Tab::Settings ? SW_SHOW : SW_HIDE);
     ShowWindow(GetDlgItem(window, kApplyId), SW_SHOW);
-    ShowWindow(GetDlgItem(window, kLoadCrosshairId), selected == 1 ? SW_SHOW : SW_HIDE);
-    SetWindowTextW(GetDlgItem(window, kApplyId),
-                   selected == 1 ? L"Apply Crosshair" : L"Apply");
+    ShowWindow(GetDlgItem(window, kLoadCrosshairId), crosshair ? SW_SHOW : SW_HIDE);
+    SetWindowTextW(GetDlgItem(window, kApplyId), crosshair ? L"Apply Crosshair" : L"Apply");
     UpdateApplyButton();
 }
 
@@ -333,17 +334,11 @@ void Layout(HWND window) {
     GetClientRect(gTab, &pageRect);
     TabCtrl_AdjustRect(gTab, FALSE, &pageRect);
     MapWindowPoints(gTab, window, reinterpret_cast<POINT*>(&pageRect), 2);
-    MoveWindow(gSettingsPage, pageRect.left, pageRect.top,
-               pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
-    MoveWindow(gCrosshairPage, pageRect.left, pageRect.top,
-               pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
-    MoveWindow(gAimpointPage, pageRect.left, pageRect.top,
-               pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
-    MoveWindow(gHudPage, pageRect.left, pageRect.top,
-               pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
-
-    MoveWindow(gNamePage, pageRect.left, pageRect.top, pageRect.right-pageRect.left, pageRect.bottom-pageRect.top, TRUE);
-    const bool crosshair = TabCtrl_GetCurSel(gTab) == 1;
+    for (const auto& page : gPages) {
+        MoveWindow(page.window, pageRect.left, pageRect.top,
+                   pageRect.right - pageRect.left, pageRect.bottom - pageRect.top, TRUE);
+    }
+    const bool crosshair = gActiveTab == Tab::Crosshair;
     const int saveWidth = crosshair ? 120 : buttonWidth;
     const int reloadWidth = crosshair ? 170 : buttonWidth;
     MoveWindow(GetDlgItem(window, kApplyId), client.right - margin - saveWidth, bottomY,
@@ -356,27 +351,31 @@ void Layout(HWND window) {
                client.right - margin * 4 - buttonWidth * 2, 22, TRUE);
 }
 
-int SettingsContentHeight() {
+constexpr int CategoryHeight(const SettingCategory& category) {
+    return kCategoryTopPadding + static_cast<int>(category.settingCount) * kSettingRowHeight +
+           kCategoryBottomPadding;
+}
+
+constexpr int SettingsContentHeight() {
     int height = kCategoryGap;
     for (const auto& category : kCategories) {
-        height += kCategoryTopPadding
-            + static_cast<int>(category.settingCount) * kSettingRowHeight
-            + kCategoryBottomPadding + kCategoryGap;
+        height += CategoryHeight(category) + kCategoryGap;
     }
     return height;
 }
 
 void LayoutSettingsControls() {
-    if (!gSettingsPage || !gSettingsScrollbar) return;
+    const HWND page = Page(Tab::Settings);
+    if (!page || !gSettingsScrollbar) return;
 
     RECT client{};
-    GetClientRect(gSettingsPage, &client);
+    GetClientRect(page, &client);
     const int scrollbarWidth = GetSystemMetrics(SM_CXVSCROLL);
     const int contentWidth = std::max(0, static_cast<int>(client.right - client.left) - scrollbarWidth);
     const int contentHeight = std::max(0, static_cast<int>(client.bottom - client.top));
     RECT bar{};
     GetWindowRect(gSettingsScrollbar, &bar);
-    MapWindowPoints(nullptr, gSettingsPage, reinterpret_cast<POINT*>(&bar), 2);
+    MapWindowPoints(nullptr, page, reinterpret_cast<POINT*>(&bar), 2);
     if (bar.left != contentWidth || bar.top != 0 ||
         bar.right - bar.left != scrollbarWidth || bar.bottom - bar.top != contentHeight) {
         SetWindowPos(gSettingsScrollbar, HWND_TOP, contentWidth, 0,
@@ -396,40 +395,35 @@ void LayoutSettingsControls() {
     };
     int categoryY = kCategoryGap - gSettingsScrollPosition;
 
-    for (size_t categoryIndex = 0; categoryIndex < kCategories.size(); ++categoryIndex) {
-        const auto& category = kCategories[categoryIndex];
-        const int categoryHeight = kCategoryTopPadding
-            + static_cast<int>(category.settingCount) * kSettingRowHeight
-            + kCategoryBottomPadding;
+    for (const auto& category : kCategories) {
+        const int categoryHeight = CategoryHeight(category);
 
         for (size_t item = 0; item < category.settingCount; ++item) {
             const size_t settingIndex = category.firstSetting + item;
+            const auto& controls = gSettingControls[settingIndex];
             const int settingY = categoryY + kCategoryTopPadding
                 + static_cast<int>(item) * kSettingRowHeight;
             const int checkboxWidth = std::min(
-                gSettingTitleWidths[settingIndex] + 22,
+                controls.titleWidth + 22,
                 contentWidth > 48 ? contentWidth - 48 : 0);
             if (settingIndex == kCameraRotationSetting) {
-                const int left = 24 + gSettingTitleWidths[settingIndex] + 12;
-                move(gRecommendationLabels[settingIndex], 24, settingY + 3,
-                     gSettingTitleWidths[settingIndex] + 4, 19);
-                move(gSettingCheckboxes[settingIndex], left, settingY,
+                const int left = 24 + controls.titleWidth + 12;
+                move(controls.label, 24, settingY + 3, controls.titleWidth + 4, 19);
+                move(controls.input, left, settingY,
                      std::clamp(contentWidth - left - 20, 0, 300), 150);
             } else if (kSettings[settingIndex].telemetry) {
-                move(gSettingCheckboxes[settingIndex], 24, settingY, 20, 21);
-                move(gTelemetryLabels[settingIndex], 46, settingY + 2,
-                     std::min(gSettingTitleWidths[settingIndex] + 6,
+                move(controls.input, 24, settingY, 20, 21);
+                move(controls.label, 46, settingY + 2,
+                     std::min(controls.titleWidth + 6,
                               std::max(0, contentWidth - 66)), 19);
             } else {
-                move(gSettingCheckboxes[settingIndex], 24, settingY, checkboxWidth, 21);
-            }
-            if (settingIndex != kCameraRotationSetting && gRecommendationLabels[settingIndex]) {
+                move(controls.input, 24, settingY, checkboxWidth, 21);
                 const int recommendationX = 24 + checkboxWidth + 5;
-                move(gRecommendationLabels[settingIndex], recommendationX, settingY + 2,
+                move(controls.label, recommendationX, settingY + 2,
                      contentWidth > recommendationX + 8
                          ? contentWidth - recommendationX - 8 : 0, 19);
             }
-            move(gSettingDescriptions[settingIndex], 46, settingY + 22,
+            move(controls.description, 46, settingY + 22,
                  contentWidth > 70 ? contentWidth - 70 : 0, 28);
         }
         categoryY += categoryHeight + kCategoryGap;
@@ -440,14 +434,14 @@ void LayoutSettingsControls() {
     // Force the page and visible children to paint now, not on button-up.
     // Exclude the scrollbar itself so native thumb tracking is undisturbed.
     RECT contentRect{0, 0, contentWidth, contentHeight};
-    RedrawWindow(gSettingsPage, &contentRect, nullptr,
+    RedrawWindow(page, &contentRect, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void SetSettingsScrollPosition(int requestedPosition) {
-    if (!gSettingsPage || !gSettingsScrollbar) return;
+    if (!Page(Tab::Settings) || !gSettingsScrollbar) return;
     RECT client{};
-    GetClientRect(gSettingsPage, &client);
+    GetClientRect(Page(Tab::Settings), &client);
     const int clientHeight = static_cast<int>(client.bottom - client.top);
     const int maximum = std::max(0, SettingsContentHeight() - clientHeight);
     gSettingsScrollPosition = std::max(0, std::min(requestedPosition, maximum));
@@ -479,8 +473,7 @@ void PaintSettingsBackground(HWND page) {
     SetBkMode(dc, OPAQUE);
     int y = kCategoryGap - gSettingsScrollPosition;
     for (const auto& category : kCategories) {
-        const int height = kCategoryTopPadding + static_cast<int>(category.settingCount) *
-            kSettingRowHeight + kCategoryBottomPadding;
+        const int height = CategoryHeight(category);
         if (y + height > 0 && y < client.bottom && width > 16) {
             RECT frame{8, y + 7, width - 8, y + height};
             DrawEdge(dc, &frame, EDGE_ETCHED, BF_RECT);
@@ -547,8 +540,8 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
                 LOWORD(wParam) < kFirstTelemetryLabelId + static_cast<int>(kSettings.size())) {
                 const size_t index = LOWORD(wParam) - kFirstTelemetryLabelId;
                 if (kSettings[index].telemetry) {
-                    SetFocus(gSettingCheckboxes[index]);
-                    SendMessageW(gSettingCheckboxes[index], BM_CLICK, 0, 0);
+                    SetFocus(gSettingControls[index].input);
+                    SendMessageW(gSettingControls[index].input, BM_CLICK, 0, 0);
                     return 0;
                 }
             }
@@ -592,38 +585,40 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
 void CreateSettingsControls(HWND page) {
     gSettingsScrollbar = MakeControl(page, L"SCROLLBAR", L"", SBS_VERT, 0, 0, 0, 0);
     for (size_t index = 0; index < kSettings.size(); ++index) {
-        if (index == kCameraRotationSetting) {
-            gRecommendationLabels[index] = MakeControl(
-                page, L"STATIC", kSettings[index].title, SS_LEFT, 0, 0, 0, 0);
-        }
+        auto& controls = gSettingControls[index];
+        const auto& setting = kSettings[index];
         const bool cameraRotation = index == kCameraRotationSetting;
-        gSettingCheckboxes[index] = MakeControl(
-            page, cameraRotation ? L"COMBOBOX" : L"BUTTON", cameraRotation ? L"" : kSettings[index].title,
+        if (cameraRotation) {
+            controls.label = MakeControl(
+                page, L"STATIC", setting.title, SS_LEFT, 0, 0, 0, 0);
+        }
+        controls.input = MakeControl(
+            page, cameraRotation ? L"COMBOBOX" : L"BUTTON", cameraRotation ? L"" : setting.title,
             (cameraRotation ? CBS_DROPDOWNLIST : BS_AUTOCHECKBOX) | WS_TABSTOP | WS_CLIPSIBLINGS,
             0, 0, 0, 0,
             kFirstSettingId + static_cast<int>(index));
-        SendMessageW(gSettingCheckboxes[index], WM_SETFONT,
+        SendMessageW(controls.input, WM_SETFONT,
                      reinterpret_cast<WPARAM>(gBoldFont), TRUE);
-        gSettingDescriptions[index] = MakeControl(
-            page, L"STATIC", kSettings[index].description, SS_LEFT | WS_CLIPSIBLINGS,
+        controls.description = MakeControl(
+            page, L"STATIC", setting.description, SS_LEFT | WS_CLIPSIBLINGS,
             0, 0, 0, 0);
         if (cameraRotation) {
             for (const auto* option : {L"Original", L"High frequency", L"Independent (experimental)"}) {
-                SendMessageW(gSettingCheckboxes[index], CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
+                SendMessageW(controls.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
             }
-        } else if (kSettings[index].telemetry) {
+        } else if (setting.telemetry) {
             // Keep the native checkbox and its accessible name; show its
             // caption in an adjacent clickable static so themed buttons
             // cannot override the diagnostic text color.
-            gTelemetryLabels[index] = MakeControl(page, L"STATIC", kSettings[index].title,
+            controls.label = MakeControl(page, L"STATIC", setting.title,
                 SS_LEFT | SS_NOTIFY | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
                 kFirstTelemetryLabelId + static_cast<int>(index));
-            SendMessageW(gTelemetryLabels[index], WM_SETFONT,
+            SendMessageW(controls.label, WM_SETFONT,
                          reinterpret_cast<WPARAM>(gBoldFont), TRUE);
         } else {
-            gRecommendationLabels[index] = MakeControl(
+            controls.label = MakeControl(
                 page, L"STATIC",
-                kSettings[index].recommended ? L"(recommended)" : L"(experimental)",
+                setting.recommended ? L"(recommended)" : L"(experimental)",
                 SS_LEFT | SS_NOPREFIX | WS_CLIPSIBLINGS, 0, 0, 0, 0,
                 kFirstRecommendationId + static_cast<int>(index));
         }
@@ -631,13 +626,38 @@ void CreateSettingsControls(HWND page) {
         HDC deviceContext = GetDC(page);
         const auto previousFont = SelectObject(deviceContext, gBoldFont);
         SIZE titleSize{};
-        GetTextExtentPoint32W(deviceContext, kSettings[index].title,
-                              lstrlenW(kSettings[index].title), &titleSize);
+        GetTextExtentPoint32W(deviceContext, setting.title,
+                              lstrlenW(setting.title), &titleSize);
         SelectObject(deviceContext, previousFont);
         ReleaseDC(page, deviceContext);
-        gSettingTitleWidths[index] = titleSize.cx;
+        controls.titleWidth = titleSize.cx;
     }
     LayoutSettingsControls();
+}
+
+void ApplyActiveTab(HWND window) {
+    switch (gActiveTab) {
+        case Tab::Settings:
+            SaveSettings(window);
+            break;
+        case Tab::Crosshair:
+            crosshair_editor::SaveCrosshair();
+            break;
+        case Tab::Aimpoint:
+            SetStatus(aimpoint_editor::Save(gIniPath) ? L"Applied. Restart the game to use the new settings."
+                                                     : L"Could not save the aimpoint settings.");
+            UpdateApplyButton();
+            break;
+        case Tab::Hud:
+            SaveHudAspect(window);
+            break;
+        case Tab::NameEditor:
+            name_editor::Save();
+            NameChanged();
+            break;
+        case Tab::Count:
+            break;
+    }
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -651,35 +671,35 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!gBoldFont) gBoldFont = gFont;
             gTab = MakeControl(window, WC_TABCONTROLW, L"", WS_TABSTOP | WS_CLIPSIBLINGS,
                                0, 0, 0, 0, kTabId);
-            constexpr std::array tabs{L"Settings", L"Crosshair", L"Aimpoint", L"HUD", L"Name Editor"};
-            for (size_t index = 0; index < tabs.size(); ++index) {
+            for (size_t index = 0; index < gPages.size(); ++index) {
                 TCITEMW item{};
                 item.mask = TCIF_TEXT;
-                item.pszText = const_cast<wchar_t*>(tabs[index]);
+                item.pszText = const_cast<wchar_t*>(gPages[index].title);
                 TabCtrl_InsertItem(gTab, static_cast<int>(index), &item);
             }
-            gSettingsPage = MakeControl(window, kSettingsPageClass, L"", WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            Page(Tab::Settings) = MakeControl(window, kSettingsPageClass, L"", WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                         0, 0, 0, 0, 0);
-            gCrosshairPage = crosshair_editor::Create(window, gFont, gBoldFont);
-            gAimpointPage = aimpoint_editor::Create(window, gFont, gBoldFont, AimpointChanged);
-            gHudPage = MakeControl(window, L"STATIC", L"", WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0);
-            SetWindowSubclass(gHudPage, HudPageProc, 1, 0);
-            MakeControl(gHudPage, L"STATIC", L"HUD aspect ratio", SS_LEFT, 18, 18, 300, 22);
-            gHudAspect = MakeControl(gHudPage, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 18, 44, 330, 205, kHudAspectId);
+            Page(Tab::Crosshair) = crosshair_editor::Create(window, gFont, gBoldFont);
+            Page(Tab::Aimpoint) = aimpoint_editor::Create(window, gFont, gBoldFont, AimpointChanged);
+            const HWND hudPage = MakeControl(window, L"STATIC", L"", WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0);
+            Page(Tab::Hud) = hudPage;
+            SetWindowSubclass(hudPage, HudPageProc, 1, 0);
+            MakeControl(hudPage, L"STATIC", L"HUD aspect ratio", SS_LEFT, 18, 18, 300, 22);
+            gHudAspect = MakeControl(hudPage, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 18, 44, 330, 205, kHudAspectId);
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Adaptive Aspect Ratio"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Original Game (4:3 Stretched)"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"4:3 Non-Stretched"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Widescreen 16:9"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Ultrawide 21:9"));
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Super Ultrawide 32:9"));
-            MakeControl(gHudPage, L"STATIC", L"Adaptive matches the current game resolution. Fixed modes use the selected aspect ratio. In-game windows stay centered.", SS_LEFT, 18, 80, 450, 44);
-            gNamePage = name_editor::Create(window, gFont, NameChanged);
-            CreateSettingsControls(gSettingsPage);
+            MakeControl(hudPage, L"STATIC", L"Adaptive matches the current game resolution. Fixed modes use the selected aspect ratio. In-game windows stay centered.", SS_LEFT, 18, 80, 450, 44);
+            Page(Tab::NameEditor) = name_editor::Create(window, gFont, NameChanged);
+            CreateSettingsControls(Page(Tab::Settings));
             gStatus = MakeControl(window, L"STATIC", L"", SS_LEFT, 0, 0, 0, 0);
             MakeControl(window, L"BUTTON", L"Defaults", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 0, 0, kDefaultsId);
             MakeControl(window, L"BUTTON", L"Load Current Crosshair", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 0, 0, kLoadCrosshairId);
             MakeControl(window, L"BUTTON", L"Apply", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 0, 0, 0, kApplyId);
-            BuildIniPath();
+            patch_settings::BuildIniPath(gIniPath);
             aimpoint_editor::Load(gIniPath);
             LoadHudAspect();
             LoadSettings(false);
@@ -700,25 +720,17 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case WM_COMMAND:
             switch (LOWORD(wParam)) {
                 case kApplyId:
-                    if (TabCtrl_GetCurSel(gTab) == 1) crosshair_editor::SaveCrosshair();
-                    else if (TabCtrl_GetCurSel(gTab) == 0) SaveSettings(window);
-                    else if (TabCtrl_GetCurSel(gTab) == 2) {
-                        if (aimpoint_editor::Save(gIniPath)) SetStatus(L"Applied. Restart the game to use the new settings.");
-                        else SetStatus(L"Could not save the aimpoint settings.");
-                        UpdateApplyButton();
-                    }
-                    else if (TabCtrl_GetCurSel(gTab) == 3) SaveHudAspect(window);
-                    else if (TabCtrl_GetCurSel(gTab) == 4) { name_editor::Save(); NameChanged(); }
+                    ApplyActiveTab(window);
                     return 0;
                 case kLoadCrosshairId:
-                    if (TabCtrl_GetCurSel(gTab) == 1) crosshair_editor::LoadCurrentCrosshair();
+                    if (gActiveTab == Tab::Crosshair) crosshair_editor::LoadCurrentCrosshair();
                     return 0;
                 case kDefaultsId: LoadSettings(true); return 0;
             }
             break;
         case WM_MOUSEWHEEL:
-            if (TabCtrl_GetCurSel(gTab) == 0) {
-                SendMessageW(gSettingsPage, message, wParam, lParam);
+            if (gActiveTab == Tab::Settings) {
+                SendMessageW(Page(Tab::Settings), message, wParam, lParam);
                 return 0;
             }
             break;

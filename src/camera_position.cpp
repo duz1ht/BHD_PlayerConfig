@@ -1,4 +1,5 @@
 #include "camera_position.h"
+#include "code_patch.h"
 
 #include <windows.h>
 
@@ -128,16 +129,6 @@ struct Hook {
     bool installed = false;
 };
 
-bool WriteCode(uintptr_t address, const unsigned char* code, size_t count) {
-    DWORD protection = 0;
-    void* target = reinterpret_cast<void*>(address);
-    if (!VirtualProtect(target, count, PAGE_EXECUTE_READWRITE, &protection)) return false;
-    std::memcpy(target, code, count);
-    FlushInstructionCache(GetCurrentProcess(), target, count);
-    DWORD ignored = 0;
-    VirtualProtect(target, count, protection, &ignored);
-    return true;
-}
 bool InstallHooks() {
     Hook hooks[] = {
         {0x004BF08F, {0xA1, 0x50, 0x22, 0xA0, 0x00}, reinterpret_cast<uintptr_t>(&CapturePhase), 0, true},
@@ -180,11 +171,11 @@ bool InstallHooks() {
         return false;
     }
     for (auto& hook : hooks) {
-        if (!WriteCode(hook.address, hook.replacement, 5)) {
+        if (!code_patch::Write(hook.address, hook.replacement, 5)) {
             for (auto& installed : hooks) {
                 if (installed.installed && std::memcmp(reinterpret_cast<const void*>(installed.address),
                                                        installed.replacement, 5) == 0) {
-                    WriteCode(installed.address, installed.expected, 5);
+                    code_patch::Write(installed.address, installed.expected, 5);
                 }
             }
             // Keep prepared executable stubs alive: a callback may already be

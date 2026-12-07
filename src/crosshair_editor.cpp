@@ -11,8 +11,8 @@
 
 #include "crosshair_presets.h"
 #include "crosshair_tga.h"
+#include "editor_preview.h"
 #include "pff_archive.h"
-#include "player_config_resource.h"
 
 namespace crosshair_editor {
 namespace {
@@ -110,33 +110,6 @@ LRESULT CALLBACK PreviewProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
     if (message == WM_PAINT) { PaintPreview(window); return 0; }
     if (message == WM_ERASEBKGND) return 1;
     return DefWindowProcW(window, message, wParam, lParam);
-}
-
-void LoadBackground() {
-    HRSRC resource = FindResourceW(GetModuleHandleW(nullptr),
-                                   MAKEINTRESOURCEW(IDR_CROSSHAIR_PREVIEW), RT_RCDATA);
-    if (!resource) return;
-    HGLOBAL loaded = LoadResource(GetModuleHandleW(nullptr), resource);
-    const DWORD size = SizeofResource(GetModuleHandleW(nullptr), resource);
-    const void* source = loaded ? LockResource(loaded) : nullptr;
-    if (!source || size == 0) return;
-    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
-    if (!memory) return;
-    void* destination = GlobalLock(memory);
-    if (!destination) { GlobalFree(memory); return; }
-    CopyMemory(destination, source, size);
-    GlobalUnlock(memory);
-    IStream* stream = nullptr;
-    if (CreateStreamOnHGlobal(memory, TRUE, &stream) != S_OK) {
-        GlobalFree(memory);
-        return;
-    }
-    {
-        Gdiplus::Bitmap image(stream);
-        if (image.GetLastStatus() == Gdiplus::Ok)
-            image.GetHBITMAP(Gdiplus::Color(255, 0, 0, 0), &gBackgroundImage);
-    }
-    stream->Release();
 }
 
 void UpdateSelectedFromCombos() {
@@ -237,7 +210,7 @@ HWND Create(HWND parent, HFONT font, HFONT) {
     SendMessageW(gColorCombo, CB_SETCURSEL, 0, 0);
     gPreview = MakeControl(kPreviewClass, L"", WS_BORDER, 0);
     gStatus = MakeControl(L"STATIC", L"", SS_LEFT, 0);
-    LoadBackground();
+    gBackgroundImage = editor_preview::LoadBackground();
     gSelectedImage = crosshair_presets::Generate(3, 0);
     return gPage;
 }

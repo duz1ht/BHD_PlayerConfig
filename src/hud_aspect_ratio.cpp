@@ -1,4 +1,5 @@
 #include "hud_aspect_ratio.h"
+#include "code_patch.h"
 #include <windows.h>
 #include <array>
 #include <cstring>
@@ -369,15 +370,6 @@ void Jump(uint8_t* out, uintptr_t from, uintptr_t to,uint8_t opcode=0xE9) {
     out[0]=opcode;
     std::memcpy(out+1,&relative,4);
 }
-bool Write(uint8_t* dst,const uint8_t* src,size_t len) {
-    DWORD prot;
-    if (!VirtualProtect(dst,len,PAGE_EXECUTE_READWRITE,&prot)) return false;
-    std::memcpy(dst,src,len);
-    FlushInstructionCache(GetCurrentProcess(),dst,len);
-    DWORD ignored;
-    VirtualProtect(dst,len,prot,&ignored);
-    return true;
-}
 }
 Canvas ActiveCanvas() { return fixedActive?canvas:Canvas{}; }
 Canvas ActiveGuiCanvas() { return guiDepth?guiCanvas:Canvas{}; }
@@ -407,6 +399,7 @@ bool Install(Mode selected) {
         {0x107D00,9,{0x55,0x8B,0xEC,0x81,0xEC,0x10,0x01,0,0},reinterpret_cast<const void*>(&DrawTacticalMap),reinterpret_cast<void**>(&originalMap)},
         {0x107EAE,6,{0xFF,0x90,0xA0,0,0,0},reinterpret_cast<const void*>(&SetMapViewport),nullptr},
         {0xB7A90,9,{0x55,0x8B,0xEC,0x81,0xEC,0x88,0x01,0,0},reinterpret_cast<const void*>(&DrawRespawn),reinterpret_cast<void**>(&originalRespawn)},
+        {0x108BB9,6,{0xFF,0x91,0xA0,0,0,0},reinterpret_cast<const void*>(&SetMapViewport),nullptr},
         {0x27010,9,{0x55,0x8B,0xEC,0x81,0xEC,0x00,0x02,0,0},reinterpret_cast<const void*>(&DrawMessages),reinterpret_cast<void**>(&originalMessages)},
         {0x32350,9,{0x55,0x8B,0xEC,0x81,0xEC,0x00,0x02,0,0},reinterpret_cast<const void*>(&DrawDebug),reinterpret_cast<void**>(&originalDebug)},
         {0xCDBC0,6,{0x55,0x8B,0xEC,0x83,0xEC,0x1C},reinterpret_cast<const void*>(&DrawChatPrompt),reinterpret_cast<void**>(&originalChatPrompt)},
@@ -483,9 +476,9 @@ bool Install(Mode selected) {
     for(const auto& h:hooks) {
         uint8_t patch[9]; std::memset(patch,0x90,sizeof(patch));
         Jump(patch,base+h.rva,reinterpret_cast<uintptr_t>(h.replacement),h.original?0xE9:0xE8);
-        if(!Write(reinterpret_cast<uint8_t*>(base+h.rva),patch,h.len)) {
+        if(!code_patch::Write(reinterpret_cast<uint8_t*>(base+h.rva),patch,h.len)) {
             bool restored=true;
-            while(count) { const auto& prev=hooks[--count]; restored &= Write(reinterpret_cast<uint8_t*>(base+prev.rva),prev.bytes,prev.len); }
+            while(count) { const auto& prev=hooks[--count]; restored &= code_patch::Write(reinterpret_cast<uint8_t*>(base+prev.rva),prev.bytes,prev.len); }
             if(restored) cleanup();
             return false;
         }

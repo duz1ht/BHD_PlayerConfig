@@ -1,4 +1,5 @@
 #include "audio_volume_fix.h"
+#include "code_patch.h"
 #include <windows.h>
 #include <cstring>
 #include <cstdint>
@@ -79,13 +80,7 @@ bool Install(bool enabled) {
     replacement[0]=0xE9;
     const uint32_t rel = uint32_t(reinterpret_cast<uintptr_t>(&LayerHook) - (kSite+5));
     std::memcpy(replacement+1,&rel,sizeof(rel));
-    DWORD old=0;
-    if (!VirtualProtect(site,sizeof(replacement),PAGE_EXECUTE_READWRITE,&old)) return false;
-    std::memcpy(site,replacement,sizeof(replacement));
-    FlushInstructionCache(GetCurrentProcess(),site,sizeof(replacement));
-    DWORD ignored;
-    VirtualProtect(site,sizeof(replacement),old,&ignored);
-    return true;
+    return code_patch::Write(site, replacement, sizeof(replacement));
 #else
     return false;
 #endif

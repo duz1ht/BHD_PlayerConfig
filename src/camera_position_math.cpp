@@ -1,4 +1,5 @@
 #include "camera_position_math.h"
+#include "interpolation_clock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,11 +118,7 @@ void PositionHistory::Observe(const Identity& identity, Position position, uint3
     clockMs_ = clock;
     observedMs_ = nowMs;
     step_ = step;
-    // Adjust the rate gradually to track the simulation. The timestamp itself
-    // stays continuous when a delayed tick arrives or the engine catches up.
-    const double error = std::clamp(tickMs_ - clockMs_, -32.0, 32.0);
-    phaseError_ += (error - phaseError_) * 0.05;
-    rate_ = 1.0 + std::clamp(phaseError_ / 250.0, -0.02, 0.02);
+    rate_ = interpolation_clock::AdjustRate(tickMs_, clockMs_, phaseError_);
     latest_ = (latest_ + 1) % samples_.size();
     samples_[latest_] = position;
     count_ = std::min(count_ + 1, samples_.size());

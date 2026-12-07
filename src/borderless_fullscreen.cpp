@@ -1,4 +1,5 @@
 #include "borderless_fullscreen.h"
+#include "code_patch.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -63,18 +64,6 @@ bool ValidateExecutable(bool validateResolutionOverride) {
                         kExpectedResolutionOverride, sizeof(kExpectedResolutionOverride)) == 0);
 }
 
-bool WriteCode(uintptr_t address, const void* bytes, size_t size) {
-    void* destination = reinterpret_cast<void*>(address);
-    DWORD oldProtection = 0;
-    if (!VirtualProtect(destination, size, PAGE_EXECUTE_READWRITE, &oldProtection)) {
-        return false;
-    }
-    std::memcpy(destination, bytes, size);
-    FlushInstructionCache(GetCurrentProcess(), destination, size);
-    DWORD ignored = 0;
-    VirtualProtect(destination, size, oldProtection, &ignored);
-    return true;
-}
 
 bool InstallResolutionOverride() {
     // MOV EDI,[g_monitorWidth]; MOV ESI,[g_monitorHeight]; displaced MOV EAX,[0095D480]; JMP back.
@@ -109,7 +98,7 @@ bool InstallResolutionOverride() {
     const int32_t caveOffset = static_cast<int32_t>(
         reinterpret_cast<uintptr_t>(g_resolutionCodeCave) - (kResolutionOverride + sizeof(jump)));
     std::memcpy(jump + 1, &caveOffset, sizeof(caveOffset));
-    if (!WriteCode(kResolutionOverride, jump, sizeof(jump))) {
+    if (!code_patch::Write(kResolutionOverride, jump, sizeof(jump))) {
         VirtualFree(g_resolutionCodeCave, 0, MEM_RELEASE);
         g_resolutionCodeCave = nullptr;
         return false;

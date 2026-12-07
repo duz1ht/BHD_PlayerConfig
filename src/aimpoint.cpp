@@ -1,4 +1,5 @@
 #include "aimpoint.h"
+#include "code_patch.h"
 #include "sight_aspect_ratio.h"
 #include <cstring>
 namespace aimpoint {
@@ -142,12 +143,6 @@ struct Hook{uintptr_t address;size_t size;uint8_t bytes[6];uintptr_t replacement
 void Jump(uint8_t* out,uintptr_t at,uintptr_t target,uint8_t opcode){
     out[0]=opcode;const uint32_t d=uint32_t(target-at-5);std::memcpy(out+1,&d,4);
 }
-bool Write(uintptr_t address,const uint8_t* bytes,size_t size){
-    auto p=reinterpret_cast<void*>(address);DWORD old;
-    if(!VirtualProtect(p,size,PAGE_EXECUTE_READWRITE,&old))return false;
-    std::memcpy(p,bytes,size);FlushInstructionCache(GetCurrentProcess(),p,size);
-    DWORD ignored;VirtualProtect(p,size,old,&ignored);return true;
-}
 }
 bool Install(const Config& c,bool correctSightAspect){
     if(c.Native()&&!correctSightAspect)return true;
@@ -179,8 +174,8 @@ bool Install(const Config& c,bool correctSightAspect){
     for(size_t i=0;i<hookCount;++i){auto& h=hooks[i];
         uint8_t patch[6]={0x90,0x90,0x90,0x90,0x90,0x90};
         Jump(patch,h.address,h.replacement,h.trampoline?0xe9:0xe8);
-        if(!Write(h.address,patch,h.size)){
-            bool restored=true;while(n){auto& prev=hooks[--n];restored=Write(prev.address,prev.bytes,prev.size)&&restored;}
+        if(!code_patch::Write(h.address,patch,h.size)){
+            bool restored=true;while(n){auto& prev=hooks[--n];restored=code_patch::Write(prev.address,prev.bytes,prev.size)&&restored;}
             if(restored)cleanup();return false;
         }
         ++n;

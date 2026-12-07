@@ -1,4 +1,5 @@
 #include "particle_depth_sort.h"
+#include "code_patch.h"
 #include <windows.h>
 
 namespace particle_depth_sort {
@@ -41,12 +42,7 @@ bool Install(bool enabled) {
     uint8_t patch[5]={0xe8};
     const uint32_t relative=static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&SortParticles)-(kCall+5));
     std::memcpy(patch+1,&relative,4);
-    DWORD old=0,ignored=0;
-    if(!VirtualProtect(site,sizeof(patch),PAGE_EXECUTE_READWRITE,&old)) return false;
-    std::memcpy(site,patch,sizeof(patch));
-    FlushInstructionCache(GetCurrentProcess(),site,sizeof(patch));
-    VirtualProtect(site,sizeof(patch),old,&ignored);
-    return true;
+    return code_patch::Write(site, patch, sizeof(patch));
 #else
     return false;
 #endif

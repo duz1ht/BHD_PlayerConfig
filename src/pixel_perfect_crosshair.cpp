@@ -1,4 +1,5 @@
 #include "pixel_perfect_crosshair.h"
+#include "code_patch.h"
 
 #include <windows.h>
 
@@ -79,15 +80,10 @@ bool InstallHook(unsigned char* hook) {
         VirtualFree(stub, 0, MEM_RELEASE);
         return false;
     }
-    DWORD oldProtection = 0;
-    if (!VirtualProtect(hook, kHookLength, PAGE_EXECUTE_READWRITE, &oldProtection)) {
+    if (!code_patch::Write(hook, patch, sizeof(patch))) {
         VirtualFree(stub, 0, MEM_RELEASE);
         return false;
     }
-    std::memcpy(hook, patch, sizeof(patch));
-    FlushInstructionCache(GetCurrentProcess(), hook, sizeof(patch));
-    DWORD ignored = 0;
-    VirtualProtect(hook, kHookLength, oldProtection, &ignored);
     return true;
 }
 }  // namespace

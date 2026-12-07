@@ -7,9 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <cwchar>
 #include <limits>
-#include <share.h>
 
 #include "camera_fov_math.h"
 #if defined(_MSC_VER)
@@ -22,6 +20,7 @@
 #include "camera_position.h"
 #include "raw_input.h"
 #include "mouse_scaling_fix.h"
+#include "telemetry_csv.h"
 
 namespace camera_fov {
 namespace {
@@ -89,24 +88,8 @@ bool WriteRelativeJump(unsigned char *output, const void *target) {
 }
 
 FILE* OpenCameraTelemetry() {
-    wchar_t path[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (!length || length >= MAX_PATH) return nullptr;
-    auto* slash = wcsrchr(path, L'\\');
-    if (!slash) return nullptr;
-    slash[1] = 0;
-    if (wcslen(path) + 90 >= MAX_PATH) return nullptr;
-    wcscat_s(path, MAX_PATH, L"CameraTelemetry");
-    if (!CreateDirectoryW(path, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return nullptr;
-    SYSTEMTIME time{};
-    GetLocalTime(&time);
-    const size_t end = wcslen(path);
-    swprintf_s(path + end, MAX_PATH - end, L"\\camera_%04u%02u%02u_%02u%02u%02u_%lu.csv",
-               unsigned(time.wYear), unsigned(time.wMonth), unsigned(time.wDay),
-               unsigned(time.wHour), unsigned(time.wMinute), unsigned(time.wSecond), GetCurrentProcessId());
-    auto* file = _wfsopen(path, L"wb", _SH_DENYWR);
+    auto* file = telemetry_csv::Open(L"CameraTelemetry", L"camera", telemetry_csv::Sharing::DenyWrite);
     if (file) {
-        std::setvbuf(file, nullptr, _IOFBF, 65536);
         std::fputs("sample,time_ms,sim_tick,camera_mode,rotation_mode,rotation_path,position_mode,position_applied,"
                    "native_x,native_y,native_z,native_yaw,native_pitch,native_roll,"
                    "visual_x,visual_y,visual_z,visual_yaw,visual_pitch,visual_roll\n", file);
@@ -133,10 +116,7 @@ void LogCamera(const void* nativeCamera, const void* presentationCamera, int cam
                  ++sample, timeMs, tick, cameraMode, g_rotationMode, adjustments.rotationPath,
                  g_positionMode, int(adjustments.positionApplied), native[0], native[1], native[2],
                  native[3], native[4], native[5], visual[0], visual[1], visual[2], visual[3], visual[4], visual[5]);
-    if (now - lastFlush >= std::chrono::seconds(1)) {
-        std::fflush(file);
-        lastFlush = now;
-    }
+    telemetry_csv::FlushIfDue(file, now, lastFlush);
 }
 
 void __cdecl HookBuildCamera(void *destinationCamera, void *sourceCamera) {

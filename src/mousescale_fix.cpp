@@ -1,4 +1,5 @@
 #include "mousescale_fix.h"
+#include "code_patch.h"
 
 #include <windows.h>
 
@@ -111,17 +112,6 @@ bool WriteBranch(unsigned char *output, const void *source,
   return true;
 }
 
-bool WriteCode(void *address, const unsigned char *code, size_t size) {
-  DWORD previousProtection = 0;
-  if (!VirtualProtect(address, size, PAGE_EXECUTE_READWRITE,
-                      &previousProtection))
-    return false;
-  std::memcpy(address, code, size);
-  FlushInstructionCache(GetCurrentProcess(), address, size);
-  DWORD ignored = 0;
-  VirtualProtect(address, size, previousProtection, &ignored);
-  return true;
-}
 } // namespace
 
 bool Install(bool enabled) {
@@ -155,15 +145,15 @@ bool Install(bool enabled) {
   unsigned char appliedPatch[5];
   if (!WriteBranch(appliedPatch, appliedCall,
                    reinterpret_cast<const void *>(&FormatAppliedScale), 0xE8) ||
-      !WriteCode(appliedCall, appliedPatch, sizeof(appliedPatch))) {
+      !code_patch::Write(appliedCall, appliedPatch, sizeof(appliedPatch))) {
     VirtualFree(parserTrampoline, 0, MEM_RELEASE);
     return false;
   }
 
   FlushInstructionCache(GetCurrentProcess(), parserTrampoline, kHookLength + 5);
   g_originalParser = reinterpret_cast<Parser>(parserTrampoline);
-  if (!WriteCode(parser, parserPatch, sizeof(parserPatch))) {
-    WriteCode(appliedCall, kAppliedCall, sizeof(kAppliedCall));
+  if (!code_patch::Write(parser, parserPatch, sizeof(parserPatch))) {
+    code_patch::Write(appliedCall, kAppliedCall, sizeof(kAppliedCall));
     g_originalParser = nullptr;
     VirtualFree(parserTrampoline, 0, MEM_RELEASE);
     return false;

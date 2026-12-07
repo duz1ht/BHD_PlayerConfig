@@ -157,7 +157,11 @@ int main() {
     handPose[12] = 1.0f;
     std::copy(handPose.begin(), handPose.end(), hand);
     PoseHistory pose{};
-    if (pose.Observe(player, 1, bones, start, 100, first, identity.data(), palette.data()) != 1.0f) {
+    const auto matches = [](PoseSample sample, float alpha, const char* reason) {
+        return sample.alpha == alpha && std::strcmp(sample.reason, reason) == 0;
+    };
+    if (!matches(pose.Observe(player, 1, bones, start, 100, first, identity.data(), palette.data()),
+                 1.0f, "identity_reset")) {
         std::fprintf(stderr, "The first pose must render without blending.\n");
         return 1;
     }
@@ -170,13 +174,14 @@ int main() {
     Matrix attachment = handPose;
     attachment[13] = 1.0f;
     const auto update = first + milliseconds(16);
-    const float begin = pose.Observe(player, 1, bones, moved, 101, update, actor.data(), palette.data());
-    const float middle = pose.Observe(player, 1, bones, moved, 101, update + milliseconds(8),
-                                      actor.data(), palette.data());
-    pose.Apply(middle, actor.data(), palette.data(), attachment.data(), nullptr);
+    const auto begin = pose.Observe(player, 1, bones, moved, 101, update, actor.data(), palette.data());
+    const auto middle = pose.Observe(player, 1, bones, moved, 101, update + milliseconds(8),
+                                    actor.data(), palette.data());
+    pose.Apply(middle.alpha, actor.data(), palette.data(), attachment.data(), nullptr);
     const float cosine = std::sqrt(0.5f);
     const auto approximatelyEqual = [](float a, float b) { return std::abs(a - b) < 0.0001f; };
-    if (begin != 0.0f || middle != 0.5f || !approximatelyEqual(hand[0], cosine) || !approximatelyEqual(hand[1], cosine) ||
+    if (!matches(begin, 0.0f, "new_update") || !matches(middle, 0.5f, "same_update") ||
+        !approximatelyEqual(hand[0], cosine) || !approximatelyEqual(hand[1], cosine) ||
         hand[12] != 2.0f || hand[14] != 1.0f ||
         !approximatelyEqual(attachment[12], 2.0f + cosine) || !approximatelyEqual(attachment[13], cosine) ||
         attachment[14] != 1.0f || palette[0] != 0.0f) {
@@ -185,12 +190,16 @@ int main() {
     }
 
     std::copy(handPose.begin(), handPose.end(), hand);
-    if (pose.Observe(player, 1, bones, moved, 101, update + milliseconds(16),
-                     actor.data(), palette.data()) != 1.0f ||
-        pose.Observe(player, 1, bones, moved, 103, update + milliseconds(32),
-                     actor.data(), palette.data()) != 1.0f ||
-        pose.Observe(respawn, 1, bones, moved, 104, update + milliseconds(48),
-                     actor.data(), palette.data()) != 1.0f) {
+    const auto sampleAt = [&](Identity key, uintptr_t rig, Position live, uint32_t serial, int elapsedMs) {
+        return pose.Observe(key, rig, bones, live, serial, update + milliseconds(elapsedMs),
+                            actor.data(), palette.data());
+    };
+    if (!matches(sampleAt(player, 1, moved, 101, 16), 1.0f, "same_update") ||
+        !matches(sampleAt(player, 1, moved, 103, 32), 1.0f, "update_gap_reset") ||
+        !matches(sampleAt(respawn, 1, moved, 104, 48), 1.0f, "identity_reset") ||
+        !matches(sampleAt(respawn, 2, moved, 105, 64), 1.0f, "rig_reset") ||
+        !matches(sampleAt(respawn, 2, moved, 106, 165), 1.0f, "draw_gap_reset") ||
+        !matches(sampleAt(respawn, 2, pos(10), 107, 181), 1.0f, "distance_reset")) {
         std::fprintf(stderr, "The pose must stop blending at the update boundary or on a discontinuity.\n");
         return 1;
     }

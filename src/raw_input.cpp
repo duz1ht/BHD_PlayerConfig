@@ -1,4 +1,5 @@
 #include "raw_input.h"
+#include "code_patch.h"
 
 #include <windows.h>
 
@@ -355,16 +356,11 @@ bool WriteDetour() {
     detour[0] = 0xE9;
     *reinterpret_cast<int32_t*>(detour + 1) = static_cast<int32_t>(
         reinterpret_cast<uintptr_t>(&RawPollMouseInput) - (kPollMouseInput + 5));
-    DWORD oldProtect = 0;
-    if (!VirtualProtect(target, sizeof(detour), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+    if (!code_patch::Write(target, detour, sizeof(detour))) {
         g_legacyPoll = nullptr;
         VirtualFree(trampoline, 0, MEM_RELEASE);
         return false;
     }
-    std::memcpy(target, detour, sizeof(detour));
-    FlushInstructionCache(GetCurrentProcess(), target, sizeof(detour));
-    DWORD ignored = 0;
-    VirtualProtect(target, sizeof(detour), oldProtect, &ignored);
     return true;
 }
 }  // namespace

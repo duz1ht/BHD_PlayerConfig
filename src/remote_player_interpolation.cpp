@@ -10,10 +10,11 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
-#include <cwchar>
 
 #include "camera_position_math.h"
 #include "high_frequency_viewmodel_math.h"
+#include "interpolation_clock.h"
+#include "telemetry_csv.h"
 
 namespace remote_player_interpolation {
 namespace {
@@ -227,9 +228,7 @@ struct SimulationHistory {
             const auto oldVisual = replacePrediction ? Evaluate(target).position : WorldPosition{};
             tickTime += kTickMs;
             clockTime = nextClockTime;
-            const double error = std::clamp(tickTime - clockTime, -32.0, 32.0);
-            phaseError += (error - phaseError) * 0.05;
-            clockRate = 1.0 + std::clamp(phaseError / 250.0, -0.02, 0.02);
+            clockRate = interpolation_clock::AdjustRate(tickTime, clockTime, phaseError);
 
             latest = (latest + 1) % samples.size();
             samples[latest] = {World(position), correction.BeginTick()};
@@ -336,6 +335,11 @@ struct BonePose {
     bool valid = false;
 };
 
+struct PoseSample {
+    float alpha;
+    const char* reason;
+};
+
 struct PoseHistory {
     Identity identity{};
     uintptr_t skeleton = 0;
@@ -347,13 +351,20 @@ struct PoseHistory {
     std::array<BonePose, kMaxBones> previous{}, current{};
 
     // Capture native poses once per game update in the actor's coordinate frame.
-    float Observe(Identity key, uintptr_t rig, int bones, Position live, uint32_t serial,
-                  Clock::time_point now, const float* actorMatrix, const float* palette) {
-        const bool continuous = identity == key && skeleton == rig && boneCount == bones &&
-            now - lastDraw <= kMaxPoseGap && WithinBlendDistance(position, live);
+    PoseSample Observe(Identity key, uintptr_t rig, int bones, Position live, uint32_t serial,
+                       Clock::time_point now, const float* actorMatrix, const float* palette) {
+        const char* resetReason = nullptr;
+        if (!(identity == key)) resetReason = "identity_reset";
+        else if (skeleton != rig || boneCount != bones) resetReason = "rig_reset";
+        else if (now - lastDraw > kMaxPoseGap) resetReason = "draw_gap_reset";
+        else if (!WithinBlendDistance(position, live)) resetReason = "distance_reset";
+
+        const bool newUpdate = serial != update;
+        const char* reason = "same_update";
         lastDraw = now;
-        if (!continuous || serial != update) {
-            blending = continuous && serial - update == 1;
+        if (resetReason || newUpdate) {
+            blending = !resetReason && serial - update == 1;
+            reason = resetReason ? resetReason : (blending ? "new_update" : "update_gap_reset");
             if (blending) std::copy_n(current.begin(), bones, previous.begin());
             Matrix inverse{};
             high_frequency_viewmodel::InvertRigidTransform(actorMatrix, inverse.data());
@@ -370,8 +381,9 @@ struct PoseHistory {
             update = serial;
             sampleTime = now;
         }
-        return blending ? static_cast<float>(std::clamp(Milliseconds(now - sampleTime) /
-                                                         kGameUpdateTime, 0.0, 1.0)) : 1.0f;
+        const float alpha = blending ? static_cast<float>(std::clamp(Milliseconds(now - sampleTime) /
+                                                                    kGameUpdateTime, 0.0, 1.0)) : 1.0f;
+        return {alpha, reason};
     }
 
     void Apply(float alpha, const float* actorMatrix, float* palette,
@@ -411,9 +423,17 @@ struct TelemetryState {
     double previousGap = -1, x = 0, y = 0, z = 0;
 };
 TelemetryState g_telemetry[kPlayerSlots]{};
-FILE* g_log = nullptr;
-bool g_logAttempted = false;
-Clock::time_point g_logStart{}, g_logFlush{};
+
+FILE* OpenRemoteTelemetry() {
+    auto* file = telemetry_csv::Open(L"RemotePlayerTelemetry", L"remote", telemetry_csv::Sharing::SecureDefault);
+    if (file) {
+        std::fputs("time_ms,slot,network_id,life,event,reason,record,update_serial,"
+                   "native_x,native_y,native_z,visual_x,visual_y,visual_z,"
+                   "remaining,blend_ms,sample_age_ms,packet_gap_ms,packet_jitter_ms,"
+                   "draw_gap_ms,visual_speed,offset_applied,pose_alpha,pose_reason,simulation_count,simulation_serial,simulation_phase,simulation_age_ms,visual_offset,simulation_mode,packet_dx,packet_dy,packet_dz,packet_correction,pending_correction,correction_offset,correction_duration_ms,correction_transferred,correction_mode,playback_lag_ms,extrapolation_ms,reconciliation_offset,on_support_object\n", file);
+    }
+    return file;
+}
 
 void Log(size_t slot, const char* event, const char* reason, Identity key,
          Position native, const SimulationHistory& history, Clock::time_point now,
@@ -421,33 +441,10 @@ void Log(size_t slot, const char* event, const char* reason, Identity key,
          float poseAlpha = -1.0f, const char* poseReason = "not_sampled",
          WorldPosition packetDelta = {}) {
     if (!g_telemetryEnabled || slot >= kPlayerSlots) return;
-    if (!g_logAttempted) {
-        g_logAttempted = true;
-        wchar_t path[MAX_PATH]{};
-        const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (!n || n >= MAX_PATH) return;
-        wchar_t* slash = wcsrchr(path, L'\\');
-        if (!slash) return;
-        slash[1] = 0;
-        if (wcslen(path) + 100 >= MAX_PATH) return;
-        wcscat_s(path, MAX_PATH, L"RemotePlayerTelemetry");
-        CreateDirectoryW(path, nullptr);
-        SYSTEMTIME st{};
-        GetLocalTime(&st);
-        const size_t len = wcslen(path);
-        swprintf_s(path + len, MAX_PATH - len,
-            L"\\remote_%04u%02u%02u_%02u%02u%02u_%lu.csv",
-            unsigned(st.wYear), unsigned(st.wMonth), unsigned(st.wDay), unsigned(st.wHour),
-            unsigned(st.wMinute), unsigned(st.wSecond), GetCurrentProcessId());
-        if (_wfopen_s(&g_log, path, L"wb") != 0 || !g_log) return;
-        setvbuf(g_log, nullptr, _IOFBF, 65536);
-        g_logStart = g_logFlush = now;
-        std::fputs("time_ms,slot,network_id,life,event,reason,record,update_serial,"
-                   "native_x,native_y,native_z,visual_x,visual_y,visual_z,"
-                   "remaining,blend_ms,sample_age_ms,packet_gap_ms,packet_jitter_ms,"
-                   "draw_gap_ms,visual_speed,offset_applied,pose_alpha,pose_reason,simulation_count,simulation_serial,simulation_phase,simulation_age_ms,visual_offset,simulation_mode,packet_dx,packet_dy,packet_dz,packet_correction,pending_correction,correction_offset,correction_duration_ms,correction_transferred,correction_mode,playback_lag_ms,extrapolation_ms,reconciliation_offset,on_support_object\n", g_log);
-    }
-    if (!g_log) return;
+    static FILE* file = OpenRemoteTelemetry();
+    if (!file) return;
+    static const auto logStart = now;
+    static auto lastFlush = now;
     auto& state = g_telemetry[slot];
     double gap = -1, jitter = -1, drawGap = -1, speed = -1;
     const double scale = kFixedToWorld;
@@ -479,8 +476,8 @@ void Log(size_t slot, const char* event, const char* reason, Identity key,
     }
     const double age = history.count ? Milliseconds(now - history.completed).count() : -1;
     const bool rendered = std::strcmp(event, "render") == 0;
-    std::fprintf(g_log, "%.3f,%zu,%u,%u,%s,%s,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%d,%.5f,%s,%zu,%.3f,%.3f,%.3f,%.5f,%s,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.5f,%s,%.3f,%.3f,%.5f,%d\n",
-        Milliseconds(now - g_logStart).count(), slot, key.networkId, key.life, event, reason, record,
+    std::fprintf(file, "%.3f,%zu,%u,%u,%s,%s,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.5f,%d,%.5f,%s,%zu,%.3f,%.3f,%.3f,%.5f,%s,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.3f,%.5f,%s,%.3f,%.3f,%.5f,%d\n",
+        Milliseconds(now - logStart).count(), slot, key.networkId, key.life, event, reason, record,
         Read<uint32_t>(kGameUpdateSerial), x,y,z,vx,vy,vz,remaining,16.0,age,
         gap,jitter,drawGap,speed,applied ? 1 : 0,poseAlpha,poseReason,
         history.count,double(history.serial),history.alpha,age,
@@ -491,10 +488,7 @@ void Log(size_t slot, const char* event, const char* reason, Identity key,
         rendered ? history.playbackLagMs : 0, rendered ? history.extrapolationMs : 0,
         rendered ? history.reconciliationOffset : 0,
         key.actor && Read<uintptr_t>(key.actor + kSupportObjectOffset) != 0 ? 1 : 0);
-    if (now - g_logFlush >= std::chrono::seconds(1)) {
-        std::fflush(g_log);
-        g_logFlush = now;
-    }
+    telemetry_csv::FlushIfDue(file, now, lastFlush);
 }
 
 Position ReadPosition(uintptr_t actor) {
@@ -509,6 +503,12 @@ size_t FindSlot(uintptr_t actor) {
     return offset / kActorSize;
 }
 
+constexpr char kNotPlayerDefinition[] = "not_player_definition";
+
+bool IsPlayerDefinition(uintptr_t definition) {
+    return definition && Read<uintptr_t>(definition + 0x13C) == kPlayerPacket;
+}
+
 const char* ExclusionReason(uintptr_t actor, uintptr_t definition, bool networkReady, uintptr_t localPlayer) {
     if (!networkReady) return "network_not_ready";
     if (actor == localPlayer) return "local_player";
@@ -516,15 +516,31 @@ const char* ExclusionReason(uintptr_t actor, uintptr_t definition, bool networkR
     if (Read<int16_t>(actor + 0xE2) <= 0) return "dead";
     // The ground probe stores the support object independently of the mount.
     if (Read<uintptr_t>(actor + kMountOffset) != 0) return "mounted";
-    if (!definition || Read<uintptr_t>(definition + 0x13C) != kPlayerPacket) return "not_player_definition";
+    if (!IsPlayerDefinition(definition)) return kNotPlayerDefinition;
     return nullptr;
 }
+
+struct PlayerAssessment {
+    uintptr_t definition;
+    uintptr_t localPlayer;
+    const char* exclusion;
+};
+
+PlayerAssessment AssessRemotePlayer(uintptr_t actor, uintptr_t definition) {
+    const auto localPlayer = Read<uintptr_t>(kLocalPlayer);
+    return {definition, localPlayer, ExclusionReason(actor, definition,
+                                                     Read<int>(kNetworkReady) != 0, localPlayer)};
+}
+
+Identity ReadIdentity(uintptr_t actor, uintptr_t definition) {
+    return {actor, definition, Read<uintptr_t>(actor + 0x38),
+            Read<uint32_t>(actor + 0x48), Read<uint32_t>(actor + 0x4C)};
+}
+
 bool IdentifyRemotePlayer(uintptr_t actor, Identity& identity) {
-    const auto definition = Read<uintptr_t>(actor + 0x24);
-    if (ExclusionReason(actor, definition, Read<int>(kNetworkReady) != 0,
-                        Read<uintptr_t>(kLocalPlayer))) return false;
-    identity = {actor, definition, Read<uintptr_t>(actor + 0x38),
-                Read<uint32_t>(actor + 0x48), Read<uint32_t>(actor + 0x4C)};
+    const auto player = AssessRemotePlayer(actor, Read<uintptr_t>(actor + 0x24));
+    if (player.exclusion) return false;
+    identity = ReadIdentity(actor, player.definition);
     return true;
 }
 
@@ -564,14 +580,16 @@ int __cdecl ReceivePlayerPosition(PacketContext* packet) {
     if (slot == kPlayerSlots) return receive(packet);
     auto& history = g_players[slot];
     Identity beforeKey{}, afterKey{};
-    const bool wasOnFoot = IdentifyRemotePlayer(actor, beforeKey);
+    const bool wasOnFoot = !AssessRemotePlayer(actor, definition).exclusion;
+    if (wasOnFoot) beforeKey = ReadIdentity(actor, definition);
     const auto before = ReadPosition(actor);
     const int result = receive(packet);
-    if (result != 0 || !wasOnFoot || !IdentifyRemotePlayer(actor, afterKey) ||
-        !(beforeKey == afterKey)) {
+    const bool samePlayer = result == 0 && wasOnFoot &&
+        IdentifyRemotePlayer(actor, afterKey) && beforeKey == afterKey;
+    if (!samePlayer) {
         if (wasOnFoot && g_telemetryEnabled)
             Log(slot,"packet_reset","eligibility_or_identity",beforeKey,before,history,Clock::now(),0,packet->record);
-        if (result != 0 || !IdentifyRemotePlayer(actor, afterKey) || !(beforeKey == afterKey)) history = {};
+        history = {};
     } else {
         const auto live = ReadPosition(actor);
         const bool reset = !WithinBlendDistance(before,live);
@@ -619,20 +637,18 @@ void __cdecl BuildWorldPlayerPalette(float* palette, uintptr_t actor,
         return;
     }
 
-    Identity identity{};
-    if (!IdentifyRemotePlayer(actor, identity)) {
-        if (g_telemetryEnabled && actor != Read<uintptr_t>(kLocalPlayer)) {
-            const auto def = Read<uintptr_t>(actor + 0x24);
-            if (def && Read<uintptr_t>(def + 0x13C) == kPlayerPacket)
-                Log(slot, "excluded", ExclusionReason(actor, def, Read<int>(kNetworkReady) != 0,
-                                                      Read<uintptr_t>(kLocalPlayer)),
-                    {actor, def, Read<uintptr_t>(actor + 0x38), Read<uint32_t>(actor + 0x48),
-                     Read<uint32_t>(actor + 0x4C)}, ReadPosition(actor), position, Clock::now());
+    const auto player = AssessRemotePlayer(actor, Read<uintptr_t>(actor + 0x24));
+    if (player.exclusion) {
+        if (g_telemetryEnabled && actor != player.localPlayer && player.exclusion != kNotPlayerDefinition &&
+            IsPlayerDefinition(player.definition)) {
+            Log(slot, "excluded", player.exclusion, ReadIdentity(actor, player.definition),
+                ReadPosition(actor), position, Clock::now());
         }
         position = {};
         pose.identity = {};
         return;
     }
+    const auto identity = ReadIdentity(actor, player.definition);
     const auto live = ReadPosition(actor);
     const auto now = Clock::now();
     const auto visual = g_positionEnabled ? position.SampleForRender(identity, live, Read<uint32_t>(kGameUpdateSerial), now) : World(live);
@@ -660,16 +676,9 @@ void __cdecl BuildWorldPlayerPalette(float* palette, uintptr_t actor,
         reinterpret_cast<BuildActorMatrixFn>(kBuildActorMatrix)(
             actorMatrix.data(), reinterpret_cast<const int32_t*>(actor + 8));
         const auto serial = Read<uint32_t>(kGameUpdateSerial);
-        if (g_telemetryEnabled) {
-            if (!(pose.identity == identity)) poseReason = "identity_reset";
-            else if (pose.skeleton != skeleton || pose.boneCount != bones) poseReason = "rig_reset";
-            else if (now - pose.lastDraw > kMaxPoseGap) poseReason = "draw_gap_reset";
-            else if (!WithinBlendDistance(pose.position, live)) poseReason = "distance_reset";
-            else if (serial == pose.update) poseReason = "same_update";
-            else if (serial - pose.update != 1) poseReason = "update_gap_reset";
-            else poseReason = "new_update";
-        }
-        poseAlpha = pose.Observe(identity, skeleton, bones, live, serial, now, actorMatrix.data(), palette);
+        const auto sample = pose.Observe(identity, skeleton, bones, live, serial, now, actorMatrix.data(), palette);
+        poseAlpha = sample.alpha;
+        poseReason = sample.reason;
         if (poseAlpha < 1.0f) pose.Apply(poseAlpha, actorMatrix.data(), palette, attachment, secondary);
     }
     if (applied) {

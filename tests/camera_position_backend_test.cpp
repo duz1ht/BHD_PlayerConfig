@@ -87,20 +87,38 @@ int main(int argc, char** argv) {
         *reinterpret_cast<unsigned char*>(addresses[i] + 5) = 0xC3;
     }
     const bool extrapolate = argc == 2 && std::strcmp(argv[1], "extrapolate") == 0;
+    const bool signature = argc == 2 && std::strcmp(argv[1], "signature") == 0;
+    if (signature) *reinterpret_cast<unsigned char*>(addresses[2]) = 0x90;
+    for (const auto address : addresses) {
+        auto* code = reinterpret_cast<void*>(address);
+        DWORD old = 0;
+        Check(VirtualProtect(code, 6, PAGE_EXECUTE_READ, &old));
+        Check(FlushInstructionCache(GetCurrentProcess(), code, 6));
+    }
+    const auto checkCodeProtections = [&] {
+        for (const auto address : addresses) {
+            MEMORY_BASIC_INFORMATION info{};
+            Check(VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) != 0);
+            Check(info.Protect == PAGE_EXECUTE_READ);
+        }
+    };
     if (argc == 2 && !extrapolate) {
-        const bool signature = std::strcmp(argv[1], "signature") == 0;
-        if (signature) *reinterpret_cast<unsigned char*>(addresses[2]) = 0x90;
-        else { Check(std::strcmp(argv[1], "rollback") == 0); g_failWrite = true; }
+        if (!signature) {
+            Check(std::strcmp(argv[1], "rollback") == 0);
+            g_failWrite = true;
+        }
         Check(!Install(Mode::Interpolation) && !IsEnabled());
         Check(std::memcmp(reinterpret_cast<void*>(addresses[0]), original[0], 5) == 0);
         Check(std::memcmp(reinterpret_cast<void*>(addresses[1]), original[1], 5) == 0);
         if (!signature) Check(std::memcmp(reinterpret_cast<void*>(addresses[2]), original[2], 5) == 0);
+        checkCodeProtections();
         VirtualFree(image, 0, MEM_RELEASE);
         return 0;
     }
     const Mode mode = extrapolate ? Mode::Extrapolation : Mode::Interpolation;
     Check(!Install(Mode::Disabled) && !IsEnabled());
     Check(Install(mode) && IsEnabled() && Install(mode));
+    checkCodeProtections();
     uint32_t serial = 0;
     Check(!TryGetSimulationSerial(serial));
     const uintptr_t actor = Address(0x00840000);

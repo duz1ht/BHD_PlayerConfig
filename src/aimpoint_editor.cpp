@@ -1,5 +1,6 @@
 #include "aimpoint_editor.h"
 #include "aimpoint.h"
+#include "editor_preview.h"
 #include "player_config_resource.h"
 #include <commctrl.h>
 #include <commdlg.h>
@@ -44,20 +45,6 @@ Image Tga(int id){
         im.pixels[y*w+x]=uint32_t(q[0])|(uint32_t(q[1])<<8)|(uint32_t(q[2])<<16)|(uint32_t(bpp==4?q[3]:255)<<24);
     }
     return im;
-}
-void LoadBackground(){
-    DWORD n=0;auto p=Resource(IDR_CROSSHAIR_PREVIEW,n);
-    if(!p||!n)return;
-    HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n);
-    if(!mem)return;
-    auto d=GlobalLock(mem);
-    if(!d){GlobalFree(mem);return;}
-    std::memcpy(d,p,n);GlobalUnlock(mem);
-    IStream* stream=nullptr;
-    if(CreateStreamOnHGlobal(mem,TRUE,&stream)!=S_OK){GlobalFree(mem);return;}
-    {Gdiplus::Bitmap image(stream);
-     if(image.GetLastStatus()==Gdiplus::Ok)image.GetHBITMAP(Gdiplus::Color(255,0,0,0),&background);}
-    stream->Release();
 }
 HWND Control(const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id=0){
     HWND hwnd=CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y,w,h,page,
@@ -245,7 +232,8 @@ HWND Create(HWND parent,HFONT f,HFONT,void(*callback)()){
     glowHint=Control(L"STATIC",L"Halo reach in logical pixels",SS_LEFT,14,120,230,20);
     Control(L"STATIC",L"CAR15 / CAR15-M203. Use the in-game Aimpoint Brightness binding to cycle slots.",SS_LEFT,208,15,520,20);
     preview=Control(PreviewClass,L"",WS_BORDER,0,0,1,1);
-    body=Tga(IDR_AIMPOINT_BODY);glass=Tga(IDR_AIMPOINT_GLASS);dot=Tga(IDR_AIMPOINT_DOT);LoadBackground();
+    body=Tga(IDR_AIMPOINT_BODY);glass=Tga(IDR_AIMPOINT_GLASS);dot=Tga(IDR_AIMPOINT_DOT);
+    background=editor_preview::LoadBackground();
     SetWindowSubclass(page,PageProc,1,0);
     Sync();return page;
 }

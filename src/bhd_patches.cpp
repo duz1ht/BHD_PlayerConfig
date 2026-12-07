@@ -1,11 +1,13 @@
 #include <windows.h>
-#include <shlwapi.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 
 #include "bhd_patches.h"
+#include "code_patch.h"
+#include "patch_settings.h"
 
 #include "borderless_fullscreen.h"
 #include "borderless_gamma.h"
@@ -48,47 +50,6 @@ constexpr uintptr_t kInitialClipCursorCodeCave = 0x5E4912;
 constexpr uintptr_t kClipCursorCodeCave = 0x5E492B;
 
 volatile LONG g_initialized = 0;
-struct PatchConfig {
-    bool adaptiveScreenCenter = true;
-    bool scaleCursorClipToResolution = true;
-    bool rawMouseInput = true;
-    bool highFrequencyMenuCursor = true;
-    bool restoreCursorClip = true;
-    bool mouseScalingFix = true;
-    bool mousescaleFix = true;
-    bool useCorrectAspectFov = true;
-    bool highFrequencyCamera = false;
-    bool independentCameraRotation = true;
-    bool highFrequencyCameraPosition = false;
-    bool highFrequencyCameraPositionExtrapolation = true;
-    bool cameraTelemetry = false;
-    bool highFrequencyViewmodel = true;
-    bool smoothAnimationBlendInterruptions = true;
-    bool audioVolumeFix = true;
-    bool particleVertexWriteOnlyFix = true;
-    bool particleDepthSortOptimization = true;
-    bool particleBatchingOptimization = true;
-    bool particleBatchingTelemetry = false;
-    bool particleBufferUploadOptimization = true;
-    bool particleBufferUploadTelemetry = false;
-    bool unlockMenusFPS = true;
-    hud_aspect_ratio::Mode hudAspectMode = hud_aspect_ratio::DefaultMode;
-    bool pixelPerfectCrosshair = true;
-    bool sightAspectRatioCorrection = true;
-    bool radarViewportFix = true;
-    bool radarPSPLabels = true;
-    bool radarPSPLabelsExtended = true;
-    bool friendlyTagsCrosshairFade = true;
-    bool adaptiveBlendDuration = true;
-    bool preserveNativeMovementTaps = true;
-    bool remotePlayerInterpolation = true;
-    bool remotePlayerAnimationInterpolation = true;
-    bool remotePlayerInterpolationTelemetry = false;
-    bool borderlessFullscreen = true;
-    bool forceDesktopResolution = true;
-    bool allowHighResolutionFonts = true;
-};
-
 struct ByteSpan {
     const unsigned char* bytes;
     size_t size;
@@ -197,24 +158,6 @@ bool BytesAreZeroFilled(const unsigned char* current, size_t size) {
     return true;
 }
 
-bool WriteBytes(uintptr_t virtualAddress, ByteSpan replacement) {
-    auto* address = reinterpret_cast<unsigned char*>(virtualAddress);
-
-    DWORD oldProtect = 0;
-    if (!VirtualProtect(address, replacement.size, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-        return false;
-    }
-
-    for (size_t i = 0; i < replacement.size; ++i) {
-        address[i] = replacement.bytes[i];
-    }
-    FlushInstructionCache(GetCurrentProcess(), address, replacement.size);
-
-    DWORD ignored = 0;
-    VirtualProtect(address, replacement.size, oldProtect, &ignored);
-    return true;
-}
-
 bool ApplyPatch(const Patch& patch) {
     auto* address = reinterpret_cast<unsigned char*>(patch.virtualAddress);
     if (BytesEqual(address, patch.replacement)) {
@@ -227,7 +170,7 @@ bool ApplyPatch(const Patch& patch) {
         return false;
     }
 
-    return WriteBytes(patch.virtualAddress, patch.replacement);
+    return code_patch::Write(patch.virtualAddress, patch.replacement.bytes, patch.replacement.size);
 }
 
 void __cdecl RecenterLegacyCursor() {
@@ -290,94 +233,26 @@ bool ApplyPatchGroup(const Patch (&patches)[Count]) {
     return appliedAll;
 }
 
-bool BoolFromIni(const wchar_t* path, const wchar_t* key, bool defaultValue) {
-    return GetPrivateProfileIntW(L"PatchGroups", key, defaultValue ? 1 : 0, path) != 0;
-}
-
-void BuildIniPath(wchar_t* iniPath, DWORD size) {
-    iniPath[0] = L'\0';
-    const DWORD length = GetModuleFileNameW(nullptr, iniPath, size);
-    if (length == 0 || length >= size) {
-        lstrcpynW(iniPath, L".\\bhd_player_config.ini", size);
-        return;
-    }
-
-    PathRemoveFileSpecW(iniPath);
-    PathAppendW(iniPath, L"bhd_player_config.ini");
-}
-
-PatchConfig LoadPatchConfig() {
-    wchar_t iniPath[MAX_PATH] = {};
-    BuildIniPath(iniPath, MAX_PATH);
-
-    PatchConfig config = {};
-    config.adaptiveScreenCenter =
-        BoolFromIni(iniPath, L"AdaptiveScreenCenter", config.adaptiveScreenCenter);
-    config.scaleCursorClipToResolution = BoolFromIni(
-        iniPath, L"ScaleCursorClipToResolution", config.scaleCursorClipToResolution);
-    config.rawMouseInput = BoolFromIni(iniPath, L"RawMouseInput", config.rawMouseInput);
-    config.highFrequencyMenuCursor = BoolFromIni(iniPath, L"HighFrequencyMenuCursor", config.highFrequencyMenuCursor);
-    config.restoreCursorClip =
-        BoolFromIni(iniPath, L"RestoreCursorClip", config.restoreCursorClip);
-    config.mouseScalingFix = BoolFromIni(iniPath, L"MouseScalingFix", config.mouseScalingFix);
-    config.mousescaleFix =
-        BoolFromIni(iniPath, L"MousescaleFix", config.mousescaleFix);
-    config.useCorrectAspectFov =
-        BoolFromIni(iniPath, L"UseCorrectAspectFOV", config.useCorrectAspectFov);
-    config.highFrequencyCamera =
-        BoolFromIni(iniPath, L"HighFrequencyCamera", config.highFrequencyCamera);
-    // A legacy INI with an explicit HighFrequencyCamera setting keeps its mode.
-    const bool hasLegacyRotation = GetPrivateProfileIntW(L"PatchGroups", L"HighFrequencyCamera", 2, iniPath) != 2;
-    config.independentCameraRotation =
-        BoolFromIni(iniPath, L"IndependentCameraRotation", !hasLegacyRotation && config.independentCameraRotation);
-    config.highFrequencyCameraPosition = BoolFromIni(
-        iniPath, L"HighFrequencyCameraPosition", config.highFrequencyCameraPosition);
-    config.highFrequencyCameraPositionExtrapolation = BoolFromIni(
-        iniPath, L"HighFrequencyCameraPositionExtrapolation", config.highFrequencyCameraPositionExtrapolation);
-    config.cameraTelemetry = BoolFromIni(iniPath, L"CameraTelemetry", config.cameraTelemetry);
-    config.highFrequencyViewmodel = BoolFromIni(
-        iniPath, L"HighFrequencyViewmodel", config.highFrequencyViewmodel);
-    config.smoothAnimationBlendInterruptions = BoolFromIni(iniPath, L"SmoothAnimationBlendInterruptions", config.smoothAnimationBlendInterruptions);
-    config.audioVolumeFix = BoolFromIni(iniPath, L"AudioVolumeFix", config.audioVolumeFix);
-    config.particleVertexWriteOnlyFix = BoolFromIni(iniPath, L"ParticleVertexWriteOnlyFix", config.particleVertexWriteOnlyFix);
-    config.particleDepthSortOptimization = BoolFromIni(iniPath, L"ParticleDepthSortOptimization", config.particleDepthSortOptimization);
-    config.particleBatchingOptimization = BoolFromIni(iniPath, L"ParticleBatchingOptimization", config.particleBatchingOptimization);
-    config.particleBatchingTelemetry = BoolFromIni(iniPath, L"ParticleBatchingTelemetry", config.particleBatchingTelemetry);
-    config.particleBufferUploadOptimization = BoolFromIni(iniPath, L"ParticleBufferUploadOptimization", config.particleBufferUploadOptimization);
-    config.particleBufferUploadTelemetry = BoolFromIni(iniPath, L"ParticleBufferUploadTelemetry", config.particleBufferUploadTelemetry);
-    config.hudAspectMode = hud_aspect_ratio::ResolveMode(
-        static_cast<int>(GetPrivateProfileIntW(L"PatchGroups", L"HUDAspectMode", -1, iniPath)),
-        static_cast<int>(GetPrivateProfileIntW(L"PatchGroups", L"PreserveHUDAspectRatio", -1, iniPath)));
-    config.pixelPerfectCrosshair = BoolFromIni(iniPath, L"PixelPerfectCrosshair", config.pixelPerfectCrosshair);
-    config.sightAspectRatioCorrection = BoolFromIni(iniPath, L"SightAspectRatioCorrection", config.sightAspectRatioCorrection);
-    config.radarViewportFix = BoolFromIni(iniPath, L"RadarViewportFix", config.radarViewportFix);
-    config.radarPSPLabels = BoolFromIni(iniPath, L"RadarPSPLabels", config.radarPSPLabels);
-    config.radarPSPLabelsExtended = BoolFromIni(iniPath, L"RadarPSPLabelsExtended", config.radarPSPLabelsExtended);
-    config.friendlyTagsCrosshairFade = BoolFromIni(iniPath, L"FriendlyTagsCrosshairFade", config.friendlyTagsCrosshairFade);
-    config.unlockMenusFPS = BoolFromIni(iniPath, L"UnlockMenusFPS", config.unlockMenusFPS);
-    config.adaptiveBlendDuration = BoolFromIni(iniPath, L"AdaptiveBlendDuration", config.adaptiveBlendDuration);
-    config.preserveNativeMovementTaps = BoolFromIni(iniPath, L"PreserveNativeMovementTaps", config.preserveNativeMovementTaps);
-    config.remotePlayerInterpolation =
-        BoolFromIni(iniPath, L"RemotePlayerInterpolation", config.remotePlayerInterpolation);
-    config.remotePlayerAnimationInterpolation = BoolFromIni(
-        iniPath, L"RemotePlayerAnimationInterpolation", config.remotePlayerAnimationInterpolation);
-    config.remotePlayerInterpolationTelemetry = BoolFromIni(iniPath, L"RemotePlayerInterpolationTelemetry", config.remotePlayerInterpolationTelemetry);
-    config.borderlessFullscreen =
-        BoolFromIni(iniPath, L"BorderlessFullscreen", config.borderlessFullscreen);
-    config.forceDesktopResolution =
-        BoolFromIni(iniPath, L"ForceDesktopResolution", config.forceDesktopResolution);
-    config.allowHighResolutionFonts =
-        BoolFromIni(iniPath, L"AllowHighResolutionFonts", config.allowHighResolutionFonts);
-    return config;
-}
-
 void ApplyBhdPatches() {
-    const PatchConfig config = LoadPatchConfig();
+    using patch_settings::CameraRotation;
+    using patch_settings::Toggle;
+
+    wchar_t iniPath[MAX_PATH]{};
+    patch_settings::BuildIniPath(iniPath);
+    std::array<bool, patch_settings::Toggles.size()> toggles{};
+    for (std::size_t i = 0; i < toggles.size(); ++i) {
+        toggles[i] = patch_settings::ReadToggle(iniPath, static_cast<Toggle>(i));
+    }
+    const auto enabled = [&toggles](Toggle toggle) {
+        return toggles[static_cast<std::size_t>(toggle)];
+    };
+    const auto rotation = patch_settings::ReadCameraRotation(iniPath).mode;
+    const auto hudAspectMode = patch_settings::ReadHudAspectMode(iniPath);
     const uintptr_t imageBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     if (imageBase != kImageBase) {
         return;
     }
-    if (config.unlockMenusFPS) {
+    if (enabled(Toggle::UnlockMenusFPS)) {
         unsigned char replacement[sizeof(kFpsConditionExpected)];
         std::memcpy(replacement, kFpsConditionExpected, sizeof(replacement));
         // JNE to XOR EAX,EAX, even when host flags remain set in a menu.
@@ -387,61 +262,64 @@ void ApplyBhdPatches() {
         };
         ApplyPatch(patch);
     }
-    const bool hudAspectInstalled = hud_aspect_ratio::Install(config.hudAspectMode);
-    wchar_t aimpointIni[MAX_PATH]{};
-    BuildIniPath(aimpointIni, MAX_PATH);
-    aimpoint::Install(aimpoint::Load(aimpointIni),config.sightAspectRatioCorrection);
-    pixel_perfect_crosshair::Install(config.pixelPerfectCrosshair);
-    radar_psp_labels::Install(config.radarPSPLabels, config.radarPSPLabelsExtended);
-    radar_viewport_fix::Install(config.radarViewportFix, hudAspectInstalled);
-    friendly_tags_crosshair_fade::Install(config.friendlyTagsCrosshairFade);
-    audio_volume_fix::Install(config.audioVolumeFix);
-    particle_vertex_write_fix::Install(config.particleVertexWriteOnlyFix);
-    particle_depth_sort::Install(config.particleDepthSortOptimization);
-    particle_batching::Install(config.particleBatchingOptimization, config.particleBatchingTelemetry);
-    particle_buffer_upload::Install(config.particleBufferUploadOptimization, config.particleBufferUploadTelemetry);
-    animation_blend_fix::Install(config.smoothAnimationBlendInterruptions, config.adaptiveBlendDuration, config.preserveNativeMovementTaps);
-    mouse_scaling_fix::Install(config.mouseScalingFix);
-    remote_player_interpolation::Install(config.remotePlayerInterpolation,
-                                         config.remotePlayerAnimationInterpolation, config.remotePlayerInterpolationTelemetry);
-    mousescale_fix::Install(config.mousescaleFix);
-    allow_high_resolution_fonts::Install(config.allowHighResolutionFonts);
+    const bool hudAspectInstalled = hud_aspect_ratio::Install(hudAspectMode);
+    aimpoint::Install(aimpoint::Load(iniPath), enabled(Toggle::SightAspectRatioCorrection));
+    pixel_perfect_crosshair::Install(enabled(Toggle::PixelPerfectCrosshair));
+    radar_psp_labels::Install(enabled(Toggle::RadarPSPLabels), enabled(Toggle::RadarPSPLabelsExtended));
+    radar_viewport_fix::Install(enabled(Toggle::RadarViewportFix), hudAspectInstalled);
+    friendly_tags_crosshair_fade::Install(enabled(Toggle::FriendlyTagsCrosshairFade));
+    audio_volume_fix::Install(enabled(Toggle::AudioVolumeFix));
+    particle_vertex_write_fix::Install(enabled(Toggle::ParticleVertexWriteOnlyFix));
+    particle_depth_sort::Install(enabled(Toggle::ParticleDepthSortOptimization));
+    particle_batching::Install(enabled(Toggle::ParticleBatchingOptimization), enabled(Toggle::ParticleBatchingTelemetry));
+    particle_buffer_upload::Install(enabled(Toggle::ParticleBufferUploadOptimization), enabled(Toggle::ParticleBufferUploadTelemetry));
+    animation_blend_fix::Install(enabled(Toggle::SmoothAnimationBlendInterruptions),
+                                 enabled(Toggle::AdaptiveBlendDuration), enabled(Toggle::PreserveNativeMovementTaps));
+    const bool mouseScalingFix = enabled(Toggle::MouseScalingFix);
+    mouse_scaling_fix::Install(mouseScalingFix);
+    remote_player_interpolation::Install(enabled(Toggle::RemotePlayerInterpolation),
+                                         enabled(Toggle::RemotePlayerAnimationInterpolation),
+                                         enabled(Toggle::RemotePlayerInterpolationTelemetry));
+    mousescale_fix::Install(enabled(Toggle::MousescaleFix));
+    allow_high_resolution_fonts::Install(enabled(Toggle::AllowHighResolutionFonts));
+    const bool borderless = enabled(Toggle::BorderlessFullscreen);
     const bool borderlessInitialized =
-        borderless_fullscreen::Initialize(config.borderlessFullscreen,
-                                          config.forceDesktopResolution);
+        borderless_fullscreen::Initialize(borderless, enabled(Toggle::ForceDesktopResolution));
     const bool gammaInitialized = borderless_gamma::Initialize(
-        config.borderlessFullscreen && borderlessInitialized);
+        borderless && borderlessInitialized);
 
-    if (config.adaptiveScreenCenter) {
+    if (enabled(Toggle::AdaptiveScreenCenter)) {
         InstallAdaptiveScreenCenter();
     }
-    if (config.scaleCursorClipToResolution) {
+    if (enabled(Toggle::ScaleCursorClipToResolution)) {
         if (ApplyPatch(kInitialClipCursorCodeCavePatch) && ApplyPatch(kClipCursorCodeCavePatch)) {
             ApplyPatchGroup(kClipCursorPatches);
         }
     }
-    if (config.restoreCursorClip) {
+    const bool restoreCursorClip = enabled(Toggle::RestoreCursorClip);
+    if (restoreCursorClip) {
         cursor_clip::InstallGameHook();
     }
-    const bool rawInstalled = config.rawMouseInput && raw_input::Install(true);
-    const bool independentRotation = rawInstalled && config.independentCameraRotation;
-    const bool cameraRotation = rawInstalled && config.highFrequencyCamera && !independentRotation;
+    const bool rawInstalled = enabled(Toggle::RawMouseInput) && raw_input::Install(true);
+    const bool independentRotation = rawInstalled && rotation == CameraRotation::Independent;
+    const bool cameraRotation = rawInstalled && rotation == CameraRotation::HighFrequency;
     auto positionMode = camera_position::Mode::Disabled;
-    if (config.highFrequencyCameraPositionExtrapolation) {
+    if (enabled(Toggle::HighFrequencyCameraPositionExtrapolation)) {
         positionMode = camera_position::Mode::Extrapolation;
-    } else if (config.highFrequencyCameraPosition) {
+    } else if (enabled(Toggle::HighFrequencyCameraPosition)) {
         positionMode = camera_position::Mode::Interpolation;
     }
     const bool cameraInstalled = camera_fov::Install(
-        config.useCorrectAspectFov, cameraRotation, independentRotation, positionMode, config.cameraTelemetry);
-    high_frequency_viewmodel::Install(config.highFrequencyViewmodel && cameraInstalled &&
+        enabled(Toggle::UseCorrectAspectFOV), cameraRotation, independentRotation,
+        positionMode, enabled(Toggle::CameraTelemetry));
+    high_frequency_viewmodel::Install(enabled(Toggle::HighFrequencyViewmodel) && cameraInstalled &&
                                       (cameraRotation || independentRotation || camera_position::IsEnabled()));
     game_window::Configure(
-        {rawInstalled, config.restoreCursorClip,
-         config.borderlessFullscreen && borderlessInitialized,
-         config.borderlessFullscreen && gammaInitialized,
-         config.mouseScalingFix});
-    high_frequency_menu_cursor::Install(config.highFrequencyMenuCursor, rawInstalled);
+        {rawInstalled, restoreCursorClip,
+         borderless && borderlessInitialized,
+         borderless && gammaInitialized,
+         mouseScalingFix});
+    high_frequency_menu_cursor::Install(enabled(Toggle::HighFrequencyMenuCursor), rawInstalled);
 }
 
 }  // namespace

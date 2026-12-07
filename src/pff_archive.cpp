@@ -73,6 +73,30 @@ struct ArchiveInfo {
     std::vector<std::array<uint8_t, kBhdEntrySize>> records;
 };
 
+class TemporaryArchive {
+public:
+    explicit TemporaryArchive(const std::filesystem::path& archivePath) {
+        const auto directory = archivePath.parent_path();
+        if (!GetTempFileNameW(directory.empty() ? L"." : directory.c_str(), L"bhd", 0, path_)) {
+            path_[0] = L'\0';
+        }
+    }
+
+    TemporaryArchive(const TemporaryArchive&) = delete;
+    TemporaryArchive& operator=(const TemporaryArchive&) = delete;
+
+    ~TemporaryArchive() {
+        if (*path_) DeleteFileW(path_);
+    }
+
+    const wchar_t* Path() const { return path_; }
+    bool IsCreated() const { return *path_ != L'\0'; }
+    void Release() { path_[0] = L'\0'; }
+
+private:
+    wchar_t path_[MAX_PATH]{};
+};
+
 bool ReadArchiveInfo(std::ifstream& stream, ArchiveInfo& info, std::wstring& error) {
     stream.seekg(0, std::ios::end);
     const auto length = stream.tellg();
@@ -199,9 +223,12 @@ bool ReplaceEntry(const std::wstring& archivePath, const std::string& entryName,
         return false;
     }
 
-    const std::wstring temporaryPath = archivePath + L".bhd-player-config.tmp";
-    DeleteFileW(temporaryPath.c_str());
-    std::ofstream output(std::filesystem::path(temporaryPath),
+    TemporaryArchive temporary(archivePath);
+    if (!temporary.IsCreated()) {
+        error = L"Could not create a temporary archive beside localres.pff.";
+        return false;
+    }
+    std::ofstream output(std::filesystem::path(temporary.Path()),
                          std::ios::binary | std::ios::trunc);
     if (!output) {
         error = L"Could not create a temporary archive beside localres.pff.";
@@ -214,8 +241,6 @@ bool ReplaceEntry(const std::wstring& archivePath, const std::string& entryName,
         auto& record = info.records[i];
         if (nextOffset > std::numeric_limits<uint32_t>::max()) {
             error = L"The rebuilt PFF would exceed the supported 4 GB size.";
-            output.close();
-            DeleteFileW(temporaryPath.c_str());
             return false;
         }
         const uint32_t oldOffset = ReadU32(record.data() + 4);
@@ -231,19 +256,13 @@ bool ReplaceEntry(const std::wstring& archivePath, const std::string& entryName,
                          static_cast<std::streamsize>(replacement.size()));
             nextOffset += replacement.size();
         } else {
-            if (!CopyBytes(input, output, oldOffset, oldSize, error)) {
-                output.close();
-                DeleteFileW(temporaryPath.c_str());
-                return false;
-            }
+            if (!CopyBytes(input, output, oldOffset, oldSize, error)) return false;
             nextOffset += oldSize;
         }
     }
 
     if (nextOffset > std::numeric_limits<uint32_t>::max()) {
         error = L"The rebuilt PFF would exceed the supported 4 GB size.";
-        output.close();
-        DeleteFileW(temporaryPath.c_str());
         return false;
     }
     const uint32_t newTableOffset = static_cast<uint32_t>(nextOffset);
@@ -252,31 +271,29 @@ bool ReplaceEntry(const std::wstring& archivePath, const std::string& entryName,
 
     const uint64_t oldTableEnd = static_cast<uint64_t>(info.tableOffset) +
                                  static_cast<uint64_t>(info.entryCount) * kBhdEntrySize;
-    if (!CopyBytes(input, output, oldTableEnd, info.fileSize - oldTableEnd, error)) {
-        output.close();
-        DeleteFileW(temporaryPath.c_str());
-        return false;
-    }
+    if (!CopyBytes(input, output, oldTableEnd, info.fileSize - oldTableEnd, error)) return false;
     output.seekp(16);
     std::array<uint8_t, 4> offsetBytes{};
     WriteU32(offsetBytes.data(), newTableOffset);
     output.write(reinterpret_cast<const char*>(offsetBytes.data()), offsetBytes.size());
-    output.flush();
     output.close();
+    if (!output) {
+        error = L"Could not write the temporary PFF archive.";
+        return false;
+    }
     input.close();
 
     std::vector<uint8_t> validation;
-    if (!LoadEntry(temporaryPath, entryName, validation, error) || validation != replacement) {
+    if (!LoadEntry(temporary.Path(), entryName, validation, error) || validation != replacement) {
         if (error.empty()) error = L"The temporary PFF failed validation.";
-        DeleteFileW(temporaryPath.c_str());
         return false;
     }
-    if (!MoveFileExW(temporaryPath.c_str(), archivePath.c_str(),
+    if (!MoveFileExW(temporary.Path(), archivePath.c_str(),
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         error = L"Could not replace localres.pff. Close the game and check folder permissions.";
-        DeleteFileW(temporaryPath.c_str());
         return false;
     }
+    temporary.Release();
     return true;
 }
 

@@ -1,4 +1,5 @@
 #include "animation_blend_fix.h"
+#include "code_patch.h"
 #include <windows.h>
 #include <array>
 #include <algorithm>
@@ -358,12 +359,6 @@ void __cdecl BuildPalette(State* s,void* output){
 bool Match(uintptr_t p,const unsigned char* bytes,size_t n){
     return Readable(p,n)&&std::memcmp(reinterpret_cast<const void*>(p),bytes,n)==0;
 }
-bool Write(uintptr_t p,const unsigned char* bytes,size_t n){
-    DWORD old=0;auto* dst=reinterpret_cast<void*>(p);
-    if(!VirtualProtect(dst,n,PAGE_EXECUTE_READWRITE,&old))return false;
-    std::memcpy(dst,bytes,n);FlushInstructionCache(GetCurrentProcess(),dst,n);
-    DWORD ignored;VirtualProtect(dst,n,old,&ignored);return true;
-}
 std::array<unsigned char,5> Call(uintptr_t site,uintptr_t target){
     std::array<unsigned char,5> b{0xe8};const uint32_t rel=uint32_t(target-site-5);
     std::memcpy(b.data()+1,&rel,4);return b;
@@ -386,12 +381,12 @@ bool Install(bool enabled,bool adaptive,bool preserveTaps){
     if(adaptive&&(!Match(kBlendInitCall,blendOld.data(),5)||!Match(kBlendInit,blendSig,sizeof blendSig)))return false;
     const auto a=Call(kRootCall,reinterpret_cast<uintptr_t>(&UpdateRoot));
     const auto b=Call(kPaletteCall,reinterpret_cast<uintptr_t>(&BuildPalette));
-    if(!Write(kRootCall,a.data(),5))return false;
-    if(!Write(kPaletteCall,b.data(),5)){Write(kRootCall,rootOld.data(),5);return false;}
+    if(!code_patch::Write(kRootCall,a.data(),5))return false;
+    if(!code_patch::Write(kPaletteCall,b.data(),5)){code_patch::Write(kRootCall,rootOld.data(),5);return false;}
     if(adaptive){
         const auto c=Call(kBlendInitCall,reinterpret_cast<uintptr_t>(&BeginBlend));
-        if(!Write(kBlendInitCall,c.data(),5)){
-            Write(kPaletteCall,paletteOld.data(),5);Write(kRootCall,rootOld.data(),5);return false;
+        if(!code_patch::Write(kBlendInitCall,c.data(),5)){
+            code_patch::Write(kPaletteCall,paletteOld.data(),5);code_patch::Write(kRootCall,rootOld.data(),5);return false;
         }
     }
     g_adaptive=adaptive;g_preserveTaps=preserveTaps;g_enabled=true;return true;

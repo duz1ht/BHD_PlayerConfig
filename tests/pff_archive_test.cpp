@@ -81,11 +81,24 @@ void CreateFixture(const std::filesystem::path& path,
     output.write(reinterpret_cast<const char*>(second.data()), second.size());
     output.write(reinterpret_cast<const char*>(footer.data()), footer.size());
 }
+
+std::vector<uint8_t> ReadArchive(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input), {}};
+}
+
+bool ContainsOnlyArchive(const std::filesystem::path& path) {
+    auto entry = std::filesystem::directory_iterator(path.parent_path());
+    const auto end = std::filesystem::directory_iterator{};
+    return entry != end && entry->path() == path && ++entry == end;
+}
 }  // namespace
 
 int main() {
-    const auto path = std::filesystem::current_path() / "pff_archive_test_fixture.pff";
-    std::filesystem::remove(path);
+    const auto directory = std::filesystem::current_path() /
+        ("pff_archive_test_" + std::to_string(GetCurrentProcessId()));
+    CHECK(std::filesystem::create_directory(directory));
+    const auto path = directory / "localres.pff";
 
     crosshair_tga::Image originalImage{};
     originalImage[32 * 64 + 32] = {0, 255, 0, 255};
@@ -102,7 +115,22 @@ int main() {
     replacementImage[31 * 64 + 31] = {255, 32, 16, 200};
     replacementImage[32 * 64 + 32] = {10, 20, 30, 40};
     const auto replacementTga = crosshair_tga::Encode(replacementImage);
+
+    // Allow the rebuild to read the archive while blocking Windows from replacing it.
+    const auto before = ReadArchive(path);
+    CHECK(!before.empty());
+    const HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(lock != INVALID_HANDLE_VALUE);
+    const bool replacedWhileLocked = pff_archive::ReplaceEntry(path.wstring(), "coma20mm.tga", replacementTga, error);
+    CHECK(CloseHandle(lock));
+    CHECK(!replacedWhileLocked && error.find(L"Could not replace localres.pff.") == 0);
+    CHECK(ContainsOnlyArchive(path));
+    CHECK(ReadArchive(path) == before);
+
+    error.clear();
     CHECK(pff_archive::ReplaceEntry(path.wstring(), "coma20mm.tga", replacementTga, error));
+    CHECK(ContainsOnlyArchive(path));
     CHECK(pff_archive::LoadEntry(path.wstring(), "coma20mm.tga", loaded, error));
     CHECK(loaded == replacementTga);
 
@@ -112,8 +140,7 @@ int main() {
     CHECK(decoded[31 * 64 + 31].alpha == 200);
     CHECK(decoded[32 * 64 + 32].blue == 30);
 
-    std::ifstream input(path, std::ios::binary);
-    std::vector<uint8_t> archive((std::istreambuf_iterator<char>(input)), {});
+    const auto archive = ReadArchive(path);
     CHECK(archive.size() > 100);
     CHECK(archive[4] == 0x01 && archive[6] == 'F' && archive[7] == '4');
     const uint32_t tableOffset = ReadU32(archive.data() + 16);
@@ -125,7 +152,7 @@ int main() {
     CHECK(ReadU32(secondRecord + 32) == Crc(replacementTga));
     CHECK(std::memcmp(archive.data() + archive.size() - 4, "KING", 4) == 0);
 
-    input.close();
-    std::filesystem::remove(path);
+    CHECK(std::filesystem::remove(path));
+    CHECK(std::filesystem::remove(directory));
     return 0;
 }
