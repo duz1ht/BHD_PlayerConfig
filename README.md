@@ -284,9 +284,9 @@ Select **3DI model detail** in Settings > Graphics & Performance:
 | INI value | Profile | Effect |
 | --- | --- | --- |
 | `1` | Original (default) | Native Object Detail behavior; no LOD hook. |
-| `2` | Estendido (Extended) | 2x the native High-detail LOD metric. |
-| `3` | Muito estendido (Very Extended) | 3x the native High-detail LOD metric. |
-| `4` | Máximo (Maximum) | 4x the native High-detail LOD metric. |
+| `2` | Extended | 2x the native High-detail LOD metric. |
+| `3` | Very Extended | 3x the native High-detail LOD metric. |
+| `4` | Maximum | 4x the native High-detail LOD metric. |
 
 Extended profiles normalize the native Low/Medium/High detail factor before
 scaling the positive metric used to select visual 3DI mesh detail. They patch
