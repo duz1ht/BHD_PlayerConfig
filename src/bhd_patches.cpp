@@ -29,6 +29,7 @@
 #include "particle_buffer_upload.h"
 #include "allow_high_resolution_fonts.h"
 #include "hud_aspect_ratio.h"
+#include "model_detail.h"
 #include "aimpoint.h"
 #include "pixel_perfect_crosshair.h"
 #include "radar_viewport_fix.h"
@@ -263,6 +264,7 @@ void ApplyBhdPatches() {
         ApplyPatch(patch);
     }
     const bool hudAspectInstalled = hud_aspect_ratio::Install(hudAspectMode);
+    model_detail::Install(patch_settings::ReadModelDetail(iniPath));
     aimpoint::Install(aimpoint::Load(iniPath), enabled(Toggle::SightAspectRatioCorrection));
     pixel_perfect_crosshair::Install(enabled(Toggle::PixelPerfectCrosshair));
     radar_psp_labels::Install(enabled(Toggle::RadarPSPLabels), enabled(Toggle::RadarPSPLabelsExtended));

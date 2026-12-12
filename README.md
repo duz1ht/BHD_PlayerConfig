@@ -54,6 +54,7 @@ that patch the same game code still require compatibility testing. Only one
 | `RestoreCursorClip` | `1` (recommended) | Uses the full game client area when the active game confines the cursor. Restores confinement after Alt+Tab and window or display changes while honoring explicit releases. Works independently of `RawMouseInput`. |
 
 | `AllowHighResolutionFonts` | `1` (recommended) | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
+| `ModelDetailMultiplier` | `1` | Follows the in-game Object Detail setting at `1`. Profiles `2`, `3`, and `4` extend visual 3DI detail relative to High. Find them under Settings > Graphics & Performance > 3DI model detail. |
 | `RawMouseInput` | `1` (recommended) | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
 | `ParticleVertexWriteOnlyFix` | `1` (recommended) | Computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `AudioVolumeFix` | `1` (recommended) | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |

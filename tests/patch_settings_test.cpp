@@ -43,6 +43,7 @@ int main() {
     CHECK(GetPrivateProfileIntW(Section, IndependentCameraRotationKey, 2, shippedIni) == 1);
     CHECK(GetPrivateProfileIntW(Section, HudAspectModeKey, -1, shippedIni) ==
           static_cast<UINT>(hud_aspect_ratio::DefaultMode));
+    CHECK(GetPrivateProfileIntW(Section, ModelDetailKey, 0, shippedIni) == 1);
 
     wchar_t directory[MAX_PATH]{};
     CHECK(GetModuleFileNameW(nullptr, directory, MAX_PATH) > 0);
@@ -90,5 +91,20 @@ int main() {
         CHECK(WriteHudAspectMode(ini.path, mode));
         CHECK(ReadHudAspectMode(ini.path) == mode);
     }
+    using model_detail::Profile;
+    using model_detail::ScaleMetric;
+    CHECK(ReadModelDetail(ini.path) == Profile::Original);
+    CHECK(WritePrivateProfileStringW(Section, ModelDetailKey, L"5", ini.path));
+    CHECK(ReadModelDetail(ini.path) == Profile::Original);
+    for (const auto profile : {Profile::Original, Profile::Extended, Profile::VeryExtended, Profile::Maximum}) {
+        CHECK(WriteModelDetail(ini.path, profile));
+        CHECK(ReadModelDetail(ini.path) == profile);
+    }
+    CHECK(ScaleMetric(34000, 0, Profile::Original) == 34000);
+    CHECK(ScaleMetric(34000, 0, Profile::Extended) == 200000);
+    CHECK(ScaleMetric(67000, 1, Profile::VeryExtended) == 300000);
+    CHECK(ScaleMetric(100000, 2, Profile::Maximum) == 400000);
+    constexpr int maxMetric = (std::numeric_limits<int>::max)();
+    CHECK(ScaleMetric(maxMetric, 2, Profile::Maximum) == maxMetric);
     return 0;
 }

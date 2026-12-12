@@ -12,7 +12,7 @@ add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window
     src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/particle_depth_sort.cpp src/particle_batching.cpp src/particle_buffer_upload.cpp
     src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp src/hud_aspect_ratio.cpp src/aimpoint.cpp src/aimpoint_config.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
-    src/radar_psp_labels.cpp src/radar_viewport_fix.cpp src/friendly_tags_crosshair_fade.cpp
+    src/radar_psp_labels.cpp src/radar_viewport_fix.cpp src/friendly_tags_crosshair_fade.cpp src/model_detail.cpp
     src/winmm.def)
 target_compile_features(winmm PRIVATE cxx_std_17)
 

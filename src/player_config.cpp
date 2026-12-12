@@ -14,6 +14,7 @@
 namespace {
 using patch_settings::CameraRotation;
 using patch_settings::Toggle;
+using model_detail::Profile;
 
 constexpr wchar_t kWindowClass[] = L"BhdPlayerConfigWindow";
 constexpr wchar_t kSettingsPageClass[] = L"BhdSettingsPage";
@@ -26,15 +27,18 @@ constexpr int kFirstSettingId = 1000;
 constexpr int kFirstRecommendationId = 3000;
 constexpr int kFirstTelemetryLabelId = 4000;
 
+enum class SettingChoice { None, CameraRotation, ModelDetail };
+
 struct Setting {
     std::optional<Toggle> toggle;
     const wchar_t* title;
     const wchar_t* description;
     bool recommended;
     bool telemetry = false;
+    SettingChoice choice = SettingChoice::None;
 };
 
-constexpr std::array<Setting, 36> kSettings{{
+constexpr std::array<Setting, 37> kSettings{{
     {Toggle::BorderlessFullscreen, L"Borderless fullscreen", L"Runs the game in a borderless window covering the monitor.", false},
     {Toggle::ForceDesktopResolution, L"Force desktop resolution", L"Uses the monitor resolution while borderless mode is enabled.", false},
     {Toggle::UseCorrectAspectFOV, L"Correct aspect-ratio FOV", L"Corrects first-person FOV for widescreen render resolutions.", true},
@@ -44,7 +48,7 @@ constexpr std::array<Setting, 36> kSettings{{
     {Toggle::MousescaleFix, L"Mousescale fix", L"Makes queries safe and preserves command changes across mission loads.", true},
     {Toggle::ScaleCursorClipToResolution, L"Scale cursor confinement", L"Uses the current resolution for cursor confinement bounds.", true},
     {Toggle::RestoreCursorClip, L"Restore cursor confinement", L"Restores confinement after focus, display or window changes.", true},
-    {std::nullopt, L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", false},
+    {std::nullopt, L"Camera rotation", L"High-frequency modes require Raw Mouse Input. Independent rotation is experimental.", false, false, SettingChoice::CameraRotation},
     {Toggle::HighFrequencyCameraPosition, L"Camera position interpolation", L"Smooths first-person camera movement. Adds up to 4 ms (fast) or 16 ms (slow) of visual delay.", false},
     {Toggle::HighFrequencyCameraPositionExtrapolation, L"Camera position extrapolation", L"Predicts first-person movement between updates. Takes precedence over interpolation.", false},
     {Toggle::HighFrequencyViewmodel, L"High-frequency viewmodel", L"Makes first-person hands and weapons follow the smooth camera.", false},
@@ -63,6 +67,7 @@ constexpr std::array<Setting, 36> kSettings{{
     {Toggle::RadarViewportFix, L"Radar viewport fix", L"Removes the radar viewport border with driver FXAA while retaining original circular clipping.", false},
     {Toggle::FriendlyTagsCrosshairFade, L"Friendly tags crosshair fade", L"Reduces friendly tag opacity near the crosshair while preserving native distance fading.", false},
     {Toggle::AllowHighResolutionFonts, L"Allow high-resolution fonts", L"Loads compatible FNT0 atlases from 256 through 4096 pixels.", true},
+    {std::nullopt, L"3DI model detail", L"Keeps detailed meshes visible farther away. Original follows the in-game Object Detail setting.", false, false, SettingChoice::ModelDetail},
     {Toggle::ParticleVertexWriteOnlyFix, L"Particle vertex buffer write-only fix", L"Calculates particle quad positions in CPU memory before writing to the graphics buffer.", true},
     {Toggle::ParticleDepthSortOptimization, L"Particle depth sort optimization", L"Speeds up transparent particle sorting while retaining native ordering.", false},
     {Toggle::ParticleBatchingOptimization, L"Particle batching optimization", L"Groups consecutive particles with identical rendering materials without reordering them.", false},
@@ -73,14 +78,15 @@ constexpr std::array<Setting, 36> kSettings{{
     {Toggle::HighFrequencyMenuCursor, L"High-frequency menu cursor", L"Updates the menu cursor every rendered frame using Raw Input when available.", false},
 }};
 
-constexpr size_t CameraRotationIndex() {
+constexpr size_t ChoiceIndex(SettingChoice choice) {
     for (size_t i = 0; i < kSettings.size(); ++i) {
-        if (!kSettings[i].toggle) return i;
+        if (kSettings[i].choice == choice) return i;
     }
     return kSettings.size();
 }
-constexpr size_t kCameraRotationSetting = CameraRotationIndex();
-static_assert(kCameraRotationSetting < kSettings.size());
+constexpr size_t kCameraRotationSetting = ChoiceIndex(SettingChoice::CameraRotation);
+constexpr size_t kModelDetailSetting = ChoiceIndex(SettingChoice::ModelDetail);
+static_assert(kCameraRotationSetting < kSettings.size() && kModelDetailSetting < kSettings.size());
 
 struct SettingCategory {
     const wchar_t* title;
@@ -97,8 +103,8 @@ constexpr std::array<SettingCategory, 10> kCategories{{
     {L"Movement", 18, 3},
     {L"HUD", 21, 6},
     {L"Fonts", 27, 1},
-    {L"Graphics && Performance", 28, 6},
-    {L"Menus", 34, 2},
+    {L"Graphics && Performance", 28, 7},
+    {L"Menus", 35, 2},
 }};
 
 constexpr int kCategoryTopPadding = 26;
@@ -140,6 +146,7 @@ HFONT gBoldFont = nullptr;
 wchar_t gIniPath[MAX_PATH] = {};
 std::array<SettingControls, kSettings.size()> gSettingControls{};
 patch_settings::CameraRotationSetting gAppliedCameraRotation{};
+Profile gAppliedModelDetail = Profile::Original;
 int gSettingsScrollPosition = 0;
 int gWheelRemainder = 0;
 
@@ -170,10 +177,16 @@ CameraRotation SelectedCameraRotation() {
         SendMessageW(gSettingControls[kCameraRotationSetting].input, CB_GETCURSEL, 0, 0));
 }
 
+Profile SelectedModelDetail() {
+    const int index = static_cast<int>(SendMessageW(gSettingControls[kModelDetailSetting].input, CB_GETCURSEL, 0, 0));
+    return model_detail::ParseProfile(index + static_cast<int>(Profile::Original));
+}
+
 bool HasPendingSettings() {
     if (gAppliedCameraRotation.conflictingKeys || SelectedCameraRotation() != gAppliedCameraRotation.mode) return true;
+    if (SelectedModelDetail() != gAppliedModelDetail) return true;
     for (size_t index = 0; index < kSettings.size(); ++index) {
-        if (index == kCameraRotationSetting) continue;
+        if (!kSettings[index].toggle) continue;
         if (SettingEnabled(index) != gSettingControls[index].applied) return true;
     }
     return false;
@@ -204,7 +217,12 @@ void AimpointChanged() {
 }
 
 void LoadSettings(bool defaultsOnly) {
+    const auto modelDetail = defaultsOnly ? Profile::Original : patch_settings::ReadModelDetail(gIniPath);
+    if (!defaultsOnly) gAppliedModelDetail = modelDetail;
+    SendMessageW(gSettingControls[kModelDetailSetting].input, CB_SETCURSEL,
+                 static_cast<int>(modelDetail) - static_cast<int>(Profile::Original), 0);
     for (size_t index = 0; index < kSettings.size(); ++index) {
+        if (index == kModelDetailSetting) continue;
         if (index == kCameraRotationSetting) {
             const auto rotation = defaultsOnly ? patch_settings::CameraRotationSetting{} :
                 patch_settings::ReadCameraRotation(gIniPath);
@@ -228,7 +246,16 @@ void LoadSettings(bool defaultsOnly) {
 void SaveSettings(HWND owner) {
     if (!HasPendingSettings()) return;
     bool saved = true;
+    const auto modelDetail = SelectedModelDetail();
+    if (modelDetail != gAppliedModelDetail) {
+        if (patch_settings::WriteModelDetail(gIniPath, modelDetail)) {
+            gAppliedModelDetail = modelDetail;
+        } else {
+            saved = false;
+        }
+    }
     for (size_t index = 0; index < kSettings.size(); ++index) {
+        if (index == kModelDetailSetting) continue;
         if (index == kCameraRotationSetting) {
             const auto rotation = SelectedCameraRotation();
             if (rotation == gAppliedCameraRotation.mode && !gAppliedCameraRotation.conflictingKeys) continue;
@@ -406,7 +433,7 @@ void LayoutSettingsControls() {
             const int checkboxWidth = std::min(
                 controls.titleWidth + 22,
                 contentWidth > 48 ? contentWidth - 48 : 0);
-            if (settingIndex == kCameraRotationSetting) {
+            if (kSettings[settingIndex].choice != SettingChoice::None) {
                 const int left = 24 + controls.titleWidth + 12;
                 move(controls.label, 24, settingY + 3, controls.titleWidth + 4, 19);
                 move(controls.input, left, settingY,
@@ -545,9 +572,7 @@ LRESULT CALLBACK SettingsPageProc(HWND page, UINT message, WPARAM wParam, LPARAM
                     return 0;
                 }
             }
-            if ((HIWORD(wParam) == BN_CLICKED ||
-                 (HIWORD(wParam) == CBN_SELCHANGE &&
-                  LOWORD(wParam) == kFirstSettingId + kCameraRotationSetting)) &&
+            if ((HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE) &&
                 LOWORD(wParam) >= kFirstSettingId &&
                 LOWORD(wParam) < kFirstSettingId + static_cast<int>(kSettings.size())) {
                 UpdateApplyButton();
@@ -587,14 +612,14 @@ void CreateSettingsControls(HWND page) {
     for (size_t index = 0; index < kSettings.size(); ++index) {
         auto& controls = gSettingControls[index];
         const auto& setting = kSettings[index];
-        const bool cameraRotation = index == kCameraRotationSetting;
-        if (cameraRotation) {
+        const bool isChoice = setting.choice != SettingChoice::None;
+        if (isChoice) {
             controls.label = MakeControl(
                 page, L"STATIC", setting.title, SS_LEFT, 0, 0, 0, 0);
         }
         controls.input = MakeControl(
-            page, cameraRotation ? L"COMBOBOX" : L"BUTTON", cameraRotation ? L"" : setting.title,
-            (cameraRotation ? CBS_DROPDOWNLIST : BS_AUTOCHECKBOX) | WS_TABSTOP | WS_CLIPSIBLINGS,
+            page, isChoice ? L"COMBOBOX" : L"BUTTON", isChoice ? L"" : setting.title,
+            (isChoice ? CBS_DROPDOWNLIST : BS_AUTOCHECKBOX) | WS_TABSTOP | WS_CLIPSIBLINGS,
             0, 0, 0, 0,
             kFirstSettingId + static_cast<int>(index));
         SendMessageW(controls.input, WM_SETFONT,
@@ -602,8 +627,13 @@ void CreateSettingsControls(HWND page) {
         controls.description = MakeControl(
             page, L"STATIC", setting.description, SS_LEFT | WS_CLIPSIBLINGS,
             0, 0, 0, 0);
-        if (cameraRotation) {
+        if (setting.choice == SettingChoice::CameraRotation) {
             for (const auto* option : {L"Original", L"High frequency", L"Independent (experimental)"}) {
+                SendMessageW(controls.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
+            }
+        } else if (setting.choice == SettingChoice::ModelDetail) {
+            for (const auto* option : {L"Original", L"Estendido (2\u00D7)",
+                                       L"Muito estendido (3\u00D7)", L"M\u00E1ximo (4\u00D7)"}) {
                 SendMessageW(controls.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
             }
         } else if (setting.telemetry) {

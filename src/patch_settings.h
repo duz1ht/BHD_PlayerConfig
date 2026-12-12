@@ -7,6 +7,7 @@
 #include <cstddef>
 
 #include "hud_aspect_ratio.h"
+#include "model_detail.h"
 
 namespace patch_settings {
 
@@ -140,6 +141,18 @@ inline hud_aspect_ratio::Mode ReadHudAspectMode(const wchar_t* path) {
 inline bool WriteHudAspectMode(const wchar_t* path, hud_aspect_ratio::Mode mode) {
     const wchar_t value[]{static_cast<wchar_t>(L'0' + static_cast<int>(mode)), L'\0'};
     return WritePrivateProfileStringW(Section, HudAspectModeKey, value, path) != 0;
+}
+
+inline constexpr wchar_t ModelDetailKey[] = L"ModelDetailMultiplier";
+
+inline model_detail::Profile ReadModelDetail(const wchar_t* path) {
+    return model_detail::ParseProfile(
+        static_cast<int>(GetPrivateProfileIntW(Section, ModelDetailKey, 1, path)));
+}
+
+inline bool WriteModelDetail(const wchar_t* path, model_detail::Profile profile) {
+    const wchar_t value[]{static_cast<wchar_t>(L'0' + static_cast<int>(profile)), L'\0'};
+    return WritePrivateProfileStringW(Section, ModelDetailKey, value, path) != 0;
 }
 
 }  // namespace patch_settings
