@@ -632,8 +632,8 @@ void CreateSettingsControls(HWND page) {
                 SendMessageW(controls.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
             }
         } else if (setting.choice == SettingChoice::ModelDetail) {
-            for (const auto* option : {L"Original", L"Estendido (2\u00D7)",
-                                       L"Muito estendido (3\u00D7)", L"M\u00E1ximo (4\u00D7)"}) {
+            for (const auto* option : {L"Original", L"Extended (2\u00D7)",
+                                       L"Very Extended (3\u00D7)", L"Maximum (4\u00D7)"}) {
                 SendMessageW(controls.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
             }
         } else if (setting.telemetry) {
