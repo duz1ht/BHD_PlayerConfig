@@ -1,12 +1,12 @@
 # BHD Player Config
 
-A `winmm.dll` proxy with quality-of-life improvements for **Delta Force: Black Hawk Down** (`dfbhd.exe`). The DLL forwards Windows multimedia calls to the original 32-bit system WinMM library and applies only the options enabled in `bhd_player_config.ini`.
+A `winmm.dll` proxy with quality-of-life improvements for **Delta Force: Black Hawk Down** (`dfbhd.exe`). The DLL forwards Windows multimedia calls to the original 32-bit system WinMM library and applies the patches selected in `bhd_player_config.ini`, with built-in defaults when keys are absent. The project also includes a standalone configurator for settings, crosshairs, Aimpoints, HUD layout and player names.
 
 ## Installation
 
 1. Copy the **32-bit** `winmm.dll` to the same directory as `dfbhd.exe`.
-2. Copy `BHD Player Config.exe`, `bhd_player_config.ini` and `localres.pff` to the same directory.
-3. Open `BHD Player Config.exe`, adjust the options and click **Save**.
+2. Copy `BHD Player Config.exe` and `bhd_player_config.ini` to the same directory. Keep the game's existing `localres.pff` and `dfvplr.sav` there for the crosshair and name editors.
+3. Open `BHD Player Config.exe`, adjust the options and click **Apply**.
 4. Launch the game normally. Restart it after changing settings.
 
 Example:
@@ -17,12 +17,25 @@ Game directory/
 ├── winmm.dll
 ├── BHD Player Config.exe
 ├── bhd_player_config.ini
-└── localres.pff
+├── localres.pff
+└── dfvplr.sav
 ```
 
-The configurator always reads and writes `bhd_player_config.ini` beside its own executable. The DLL reads that same filename from the game directory. Keep the DLL, configurator and INI together. The INI file is optional; if it is missing, the DLL uses the default values shown below. The configurator can create it by clicking **Save**. You can also edit it manually, using `1` to enable an option and `0` to disable it.
+The configurator always reads and writes `bhd_player_config.ini` beside its own executable. The DLL reads that same filename from the game directory. Keep the DLL, configurator and INI together. The INI file is optional; if it is missing, the DLL uses the default values shown below. The configurator can create it by clicking **Apply**. You can also edit it manually, using `1` to enable a boolean option and `0` to disable it. HUD aspect mode, model detail and Aimpoint fields use the numeric values documented below. Close the game before changing archive or save-file contents.
 
-The application includes **Settings**, **Crosshair**, and **HUD** tabs. Settings contains the boolean DLL options. Apply is enabled only when settings differ from the loaded or last applied values; Defaults selects the project defaults without saving. Crosshair provides style and color selectors for 80 generated crosshairs and a 16:9 preview. The HUD tab selects the native stretched HUD or a centered proportional 4:3 HUD canvas. Apply saves the selection; restart the game.
+### Configurator
+
+| Tab | Function |
+| --- | --- |
+| **Settings** | Display, Mouse & Cursor, Camera & Viewmodel, Multiplayer, Audio, Movement, HUD, Fonts, Graphics & Performance and Menus options, including camera rotation and 3DI model detail selectors. Diagnostic telemetry controls are highlighted separately. |
+| **Crosshair** | Style and color selectors for generated crosshairs, a 16:9 preview and editing of the current PFF crosshair. |
+| **Aimpoint** | Independent customization of the three native CAR15 and CAR15/M203 reticle slots, with a preview. |
+| **HUD** | Adaptive Aspect Ratio (default), Original Game (4:3 Stretched), 4:3 Non-Stretched, 16:9, 21:9 or 32:9. |
+| **Name Editor** | Edits existing player names in `dfvplr.sav` using the Character Map. |
+
+**Apply** saves the active page's pending changes (called **Apply Crosshair** on the Crosshair page). **Defaults** on Settings loads the project defaults into the controls without saving. Restart the game after applying DLL settings.
+
+The Name Editor requires the game's existing `dfvplr.sav` beside the application. Names must contain 1-15 supported characters. The editor checks whether the save has changed on disk before applying, writes through a temporary file and creates `dfvplr.sav.bak`. Close the game before editing names.
 
 The Crosshair tab works directly with `coma20mm.tga` inside `localres.pff`, which must be beside `BHD Player Config.exe`. **Load Current Crosshair** reads the current image from the archive and recognizes matching generated choices; other images appear as a custom/current crosshair. Applying a choice rebuilds a temporary PFF beside the original, verifies the replacement and then replaces `localres.pff`; it does not create a separate TGA or installer. Close the game before applying so it is not holding the archive open. The configurator supports the BHD PFF3 layout with 36-byte entry records and preserves the other archive entries and trailing data.
 
@@ -41,6 +54,7 @@ that patch the same game code still require compatibility testing. Only one
 | Option | Default | Description |
 | --- | :---: | --- |
 | `PixelPerfectCrosshair` | `1` | Draws the crosshair at its native texture dimensions. |
+| `SightAspectRatioCorrection` | `1` | Preserves the proportions and centered alignment of weapon sights, Aimpoints, glow, scope openings and reticles independently of HUD layout and FOV. |
 | `RadarPSPLabels` | `1` | Shows Tactical Map letters on visible radar PSPs. |
 | `RadarPSPLabelsExtended` | `1` | Shows letters above the compass ring, with distant bearings at 70% opacity. Requires RadarPSPLabels. |
 | `RadarViewportFix` | `1` | Removes the FXAA border with software clipping, preserving the native circular radar mask. |
@@ -52,9 +66,8 @@ that patch the same game code still require compatibility testing. Only one
 | `AdaptiveScreenCenter` | `1` (recommended) | Uses the current game window's client center for cursor recentering and relative movement when the game uses its original mouse input routine. |
 | `ScaleCursorClipToResolution` | `1` (recommended) | Uses the current resolution when confining the cursor instead of fixed 640x480 bounds. |
 | `RestoreCursorClip` | `1` (recommended) | Uses the full game client area when the active game confines the cursor. Restores confinement after Alt+Tab and window or display changes while honoring explicit releases. Works independently of `RawMouseInput`. |
-
 | `AllowHighResolutionFonts` | `1` (recommended) | Detects the atlas dimensions of each loaded FNT0 file independently, allowing stock and higher-resolution fonts to coexist. Does not create or replace font assets. |
-| `ModelDetailMultiplier` | `1` | Follows the in-game Object Detail setting at `1`. Profiles `2`, `3`, and `4` extend visual 3DI detail relative to High. Find them under Settings > Graphics & Performance > 3DI model detail. |
+| `ModelDetailMultiplier` | `1` | Original uses the in-game Object Detail setting; profiles `2`, `3`, and `4` scale the native High-detail LOD metric by 2x, 3x and 4x. Settings > Graphics & Performance > 3DI model detail. |
 | `RawMouseInput` | `1` (recommended) | Uses Windows Raw Input for more reliable relative mouse input while preserving the game's sensitivity, inversion, and bindings. |
 | `ParticleVertexWriteOnlyFix` | `1` (recommended) | Computes final billboard positions in CPU stack memory before writing the dynamic WRITEONLY vertex buffer. Preserves native transform dispatch, order and x87 translation. |
 | `AudioVolumeFix` | `1` (recommended) | Preserves the balance of layered spatial sound effects, dialogue and rotor sounds at reduced volume. Leaves music and already-correct paths unchanged. |
@@ -66,7 +79,7 @@ that patch the same game code still require compatibility testing. Only one
 
 | Option | Default | Description |
 | --- | :---: | --- |
-| `BorderlessFullscreen` | `1` | Runs the game in a borderless window that covers the entire monitor. |
+| `BorderlessFullscreen` | `1` | Runs the game in a borderless window that covers the entire monitor; includes automatic gamma handling on supported displays. |
 | `ForceDesktopResolution` | `1` | With `BorderlessFullscreen=1`, uses the monitor resolution as the internal render resolution. At `0`, the resolution selected in the game is stretched to fill the screen. Has no effect when borderless mode is disabled. |
 | `HighFrequencyMenuCursor` | `1` | Updates the front-end menu cursor before each rendered frame. With RawMouseInput enabled and active, consumes isolated raw deltas at one client pixel per count; otherwise samples the Windows cursor. Native button handling and menu tick/animation frequency are retained. Best used with UnlockMenusFPS=1. Experimental; live focus/click validation pending. |
 | `HighFrequencyCamera` | `0` | Applies Raw Input movement that arrived after the latest game update to the local first-person presentation camera. Requires `RawMouseInput=1`. |
@@ -77,10 +90,13 @@ that patch the same game code still require compatibility testing. Only one
 | `CameraTelemetry` | `0` | Records both camera poses and the active adjustment path for each camera build by the main renderer. Works in Original, High frequency, and Independent. Restart the game. |
 | `ParticleBufferUploadOptimization` | `1` | Experimental: stages particle vertices and indices in CPU memory and uploads them in larger batches, preserving material/draw order. |
 | `ParticleBatchingOptimization` | `1` | Experimental: avoids material switches between consecutive particles with the same material mode and renderer material object. |
+| `ParticleBatchingTelemetry` | `0` | Optional batching diagnostic counters; disable for normal gameplay and benchmarks. |
+| `ParticleBufferUploadTelemetry` | `0` | Optional buffer-upload diagnostic counters; disable for normal gameplay and benchmarks. |
 | `ParticleDepthSortOptimization` | `1` | Experimental: specializes individual particle sorting (8-byte records and 16-bit indices), preserving native partition and tie order. |
 | `UnlockMenusFPS` | `1` | Removes the native menu frame limiter (nominal 62.5 FPS). The original multiplayer host frame limiter remains intact. Menu behavior remains to be validated at high FPS. |
 | `RemotePlayerInterpolation` | `1` | Smooths the rendered movement of remote players on foot using a continuous timeline with a nominal 16 ms delay. Extrapolates for up to 10 ms when a simulation sample arrives late and spreads network corrections across four ticks. Independent of camera and Raw Input options. |
 | `RemotePlayerAnimationInterpolation` | `1` | Blends the rendered skeletal poses of remote players on foot between consecutive game updates. Can run independently of `RemotePlayerInterpolation`. Adds up to one game update of pose delay (normally 16 ms). |
+| `RemotePlayerInterpolationTelemetry` | `0` | Records remote movement, pose interpolation and network corrections to CSV for diagnostics. |
 
 `AllowHighResolutionFonts` accepts square, 32-bit FNT0 pages of 256, 512, 1024,
 2048 or 4096 pixels per side, with up to 16 equally sized pages per file. A
@@ -122,7 +138,10 @@ currently applies to the local player in first person. Third-person, vehicle,
 and spectator cameras retain their native behavior.
 
 The **Camera rotation** selector offers Original, High frequency, and Independent
-(experimental, default). Independent rotation integrates Raw Input into a direction shared
+(experimental, default). Independent takes precedence if both INI keys are enabled.
+For legacy configurations containing only `HighFrequencyCamera`, the explicit
+legacy selection is preserved rather than automatically enabling Independent.
+Independent rotation integrates Raw Input into a direction shared
 by rendered frames and simulation ticks. It uses the standard horizontal and
 vertical mouse bindings on foot and falls back to native rotation in other
 contexts. Restart the game after switching modes.
@@ -142,8 +161,8 @@ Both work independently of `RawMouseInput` and `HighFrequencyCamera`.
 
 | Test mode | `HighFrequencyCameraPosition` | `HighFrequencyCameraPositionExtrapolation` |
 | --- | :---: | :---: |
-| Interpolation (default) | `1` | `0` |
-| Extrapolation | `0` | `1` |
+| Interpolation | `1` | `0` |
+| Extrapolation (default) | `0` | `1` |
 | Native camera movement | `0` | `0` |
 
 Restart the game after switching modes. Interpolation targets one movement step
@@ -155,8 +174,9 @@ prediction errors over one movement step. Prediction can overshoot when you
 stop, reverse direction or hit a wall. If both options are enabled, the game
 uses extrapolation.
 
-Pauses, focus loss, target/mount changes, teleports, clock discontinuities and
-unobserved actor motion invalidate the motion history. Installation checks all
+Pauses, the native special clock/start-delay state, focus loss, target/mount changes,
+teleports, clock discontinuities and unobserved actor motion disable the applicable
+presentation path or invalidate its motion history. Installation checks all
 three hook locations before writing any of them.
 
 `HighFrequencyViewmodel` combines the presentation camera with interpolated
@@ -167,30 +187,124 @@ and networking remain native.
 
 #### Complete default configuration
 
+The following is the shipped INI without comments. All three Aimpoint slots use their original appearance by default; the custom values are retained for later use.
+
 ```ini
 [PatchGroups]
 BorderlessFullscreen=1
 ForceDesktopResolution=1
 UseCorrectAspectFOV=1
+HUDAspectMode=5
+PixelPerfectCrosshair=1
+SightAspectRatioCorrection=1
+RadarPSPLabels=1
+RadarPSPLabelsExtended=1
+RadarViewportFix=1
+FriendlyTagsCrosshairFade=1
 AllowHighResolutionFonts=1
 RawMouseInput=1
+HighFrequencyMenuCursor=1
 HighFrequencyCamera=0
 IndependentCameraRotation=1
 HighFrequencyCameraPosition=0
 HighFrequencyCameraPositionExtrapolation=1
-SmoothAnimationBlendInterruptions=1
-AdaptiveBlendDuration=1
-PreserveNativeMovementTaps=1
+HighFrequencyViewmodel=1
+CameraTelemetry=0
 RemotePlayerInterpolation=1
 RemotePlayerAnimationInterpolation=1
-HighFrequencyViewmodel=1
+RemotePlayerInterpolationTelemetry=0
 MouseScalingFix=1
 MousescaleFix=1
 AdaptiveScreenCenter=1
 ScaleCursorClipToResolution=1
 RestoreCursorClip=1
+AudioVolumeFix=1
+ModelDetailMultiplier=1
+ParticleVertexWriteOnlyFix=1
+ParticleDepthSortOptimization=1
+ParticleBatchingOptimization=1
+ParticleBatchingTelemetry=0
+ParticleBufferUploadOptimization=1
+ParticleBufferUploadTelemetry=0
+UnlockMenusFPS=1
+SmoothAnimationBlendInterruptions=1
+AdaptiveBlendDuration=1
+PreserveNativeMovementTaps=1
 
+[Aimpoint]
+Slot1Shape=0
+Slot1Color=16711680
+Slot1GlowColor=16711680
+Slot1SizeTenthsPx=60
+Slot1GlowIntensity=50
+Slot1GlowSizePx=2
+Slot2Shape=0
+Slot2Color=16711680
+Slot2GlowColor=16711680
+Slot2SizeTenthsPx=60
+Slot2GlowIntensity=50
+Slot2GlowSizePx=3
+Slot3Shape=0
+Slot3Color=16711680
+Slot3GlowColor=16711680
+Slot3SizeTenthsPx=60
+Slot3GlowIntensity=50
+Slot3GlowSizePx=4
 ```
+
+## Additional feature details
+
+### Remote player interpolation and network correction smoothing
+
+Remote position smoothing is render-only and independent of local camera settings.
+It keeps eight completed simulation states per eligible on-foot remote player,
+including players standing on 3DI map objects. Mounted players are excluded.
+The playback target is nominally one 16 ms tick behind; late samples can be
+extrapolated for up to 10 ms (20 world units/s maximum). Prediction reconciliation
+uses a bounded visual offset of up to 0.25 world units decaying over 16 ms.
+
+Network correction smoothing is integrated into `RemotePlayerInterpolation`
+rather than a separate toggle. Packet corrections accumulate as vectors between
+simulation ticks and are introduced over four nominal ticks (64 ms), with a
+1.5-world-unit cap on the scheduled correction offset. Identity changes, skipped
+ticks and discontinuities reset history. Native positions, collision, hitboxes
+and networking are not changed by this rendering patch.
+
+`RemotePlayerAnimationInterpolation` independently interpolates skeletal
+poses. The native shadow pass is isolated from the position and animation
+histories; shadows retain native rendering. Enable the optional
+`RemotePlayerInterpolationTelemetry` for CSVs in `RemotePlayerTelemetry`
+beside the game executable. See [remote interpolation telemetry](docs/RemotePlayerInterpolationTelemetry.md)
+for diagnostic fields, current implementation and earlier revisions.
+
+### 3DI model detail (LOD)
+
+Select **3DI model detail** in Settings > Graphics & Performance:
+
+| INI value | Profile | Effect |
+| --- | --- | --- |
+| `1` | Original (default) | Native Object Detail behavior; no LOD hook. |
+| `2` | Estendido (Extended) | 2x the native High-detail LOD metric. |
+| `3` | Muito estendido (Very Extended) | 3x the native High-detail LOD metric. |
+| `4` | Máximo (Maximum) | 4x the native High-detail LOD metric. |
+
+Extended profiles normalize the native Low/Medium/High detail factor before
+scaling the positive metric used to select visual 3DI mesh detail. They patch
+three rendering paths after the native minimum-visibility check, keeping more
+detailed meshes visible farther away without changing that initial visibility
+check. These are metric multipliers, not guaranteed multiples of physical
+view distance. Invalid values fall back to Original. Higher profiles can
+increase rendering cost; restart the game after switching and compare
+performance in representative maps. All three signatures must match before
+the hooks are installed. Runtime visual and performance validation is not
+established by the source inspection alone.
+
+### Diagnostics
+
+Camera and remote-player telemetry write CSV files; particle batching and
+buffer upload telemetry expose diagnostic counters. All four telemetry switches
+are disabled by default. Enable only the capture needed for investigation,
+restart the game, and disable it again before benchmarking.
 
 ## Building
 
@@ -201,7 +315,15 @@ cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=mingw32-toolchain.cmake
 cmake --build build
 ```
 
-The build produces `winmm.dll` and `BHD Player Config.exe`. CMake also copies
+Alternatively, with Visual Studio 2022 and the C++ desktop toolchain:
+
+```sh
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The build produces `winmm.dll` and `BHD Player Config.exe`. Multi-configuration generators place them in a configuration-specific subdirectory. CMake also copies
 `bhd_player_config.ini` into the build directory. A 64-bit build is rejected because
 `dfbhd.exe` is 32-bit.
 
@@ -229,6 +351,8 @@ An executable with different startup call sites needs explicit compatibility
 support before these patches can initialize. No executable modification is
 required for the supported version, which imports `WINMM.dll` directly.
 
+
+## Technical notes
 
 ### Particle batching optimization (experimental)
 
@@ -327,7 +451,21 @@ option to 0 restores the previous blend-fix behavior. It has no effect when
 
 
 ### Aimpoint
+
 The Aimpoint tab customizes the CAR15 and CAR15/M203 sight reticle, separately from the standard crosshair. Select one of the three native slots, then choose Original or a custom Dot, Circle, Cross, Diamond, Square or Triangle. Custom shapes support independent Shape Color and Glow Color (RGB), glow intensity (0-100%), glow size (0-64 logical pixels of halo reach), and reticle size (0.5-24.0 logical pixels in 0.1 px steps; arrow keys move by one step). Original always renders the stock texture and disables all visual customization controls; previous custom values are retained when switching back to a custom shape. The native Aimpoint Brightness binding cycles all three slots. Older INI files can keep their per-slot settings. The obsolete Slots key is ignored. The original sight body, glass and textures are retained; G36 remains native. Apply writes the [Aimpoint] section of the INI; restart the game. The preview composites the original sight artwork over the Crosshair background and approximates the native additive/multiply blending.
 
+The `[Aimpoint]` keys use the prefix `Slot1`, `Slot2` or `Slot3`:
+
+| Suffix | Accepted values |
+| --- | --- |
+| `Shape` | 0 Original, 1 Dot, 2 Circle, 3 Cross, 4 Diamond, 5 Square, 6 Triangle. |
+| `Color`, `GlowColor` | Decimal 24-bit RGB (0-16777215); red is 16711680. |
+| `SizeTenthsPx` | 5-240 (0.5-24.0 logical pixels). |
+| `GlowIntensity` | 0-100 percent. |
+| `GlowSizePx` | 0-64 logical pixels. |
+
+Legacy `Size`, `Glow` and `GlowSize` keys are migrated when their replacements are absent. Missing `GlowColor` inherits the shape color.
+
 ### Sight aspect ratio correction
-SightAspectRatioCorrection (default 1) preserves the 4:3-authored proportions and centered alignment of weapon sight layers (including iron sights, native and custom Aimpoints, glow and optical housings) and the procedural telescopic scope opening and reticle. It does not change PixelPerfectCrosshair, HUD aspect ratio, camera FOV or binocular/night-vision fullscreen effects. Custom Aimpoint textures retain their selected logical dimensions; disabling the option restores the native separate horizontal/vertical scaling. Native 4:3 textured sight coordinates are unchanged. The outer scope mask retains its native coverage.
+
+`SightAspectRatioCorrection` (default `1`) preserves the 4:3-authored proportions and centered alignment of weapon sight layers (including iron sights, native and custom Aimpoints, glow and optical housings) and the procedural telescopic scope opening and reticle. It does not change PixelPerfectCrosshair, HUD aspect ratio, camera FOV or binocular/night-vision fullscreen effects. Custom Aimpoint textures retain their selected logical dimensions; disabling the option restores the native separate horizontal/vertical scaling. Native 4:3 textured sight coordinates are unchanged. The outer scope mask retains its native coverage.
