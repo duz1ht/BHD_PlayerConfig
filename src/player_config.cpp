@@ -10,6 +10,7 @@
 #include "aimpoint_editor.h"
 #include "name_editor.h"
 #include "patch_settings.h"
+#include "server_settings_page.h"
 
 namespace {
 using patch_settings::CameraRotation;
@@ -112,7 +113,7 @@ constexpr int kSettingRowHeight = 54;
 constexpr int kCategoryBottomPadding = 10;
 constexpr int kCategoryGap = 12;
 
-enum class Tab { Settings, Crosshair, Aimpoint, Hud, NameEditor, Count };
+enum class Tab { Settings, Crosshair, Aimpoint, Hud, NameEditor, ServerSide, Count };
 
 struct TabPage {
     const wchar_t* title;
@@ -120,7 +121,7 @@ struct TabPage {
 };
 
 std::array<TabPage, static_cast<size_t>(Tab::Count)> gPages{{
-    {L"Settings"}, {L"Crosshair"}, {L"Aimpoint"}, {L"HUD"}, {L"Name Editor"},
+    {L"Settings"}, {L"Crosshair"}, {L"Aimpoint"}, {L"HUD"}, {L"Name Editor"}, {L"Server Side"},
 }};
 Tab gActiveTab = Tab::Settings;
 
@@ -205,9 +206,15 @@ void UpdateApplyButton() {
         case Tab::Aimpoint: enabled = aimpoint_editor::Pending(); break;
         case Tab::Hud: enabled = HudAspectMode() != gAppliedHudAspect; break;
         case Tab::NameEditor: enabled = name_editor::Pending(); break;
+        case Tab::ServerSide: enabled = server_settings_page::Pending(); break;
         case Tab::Count: break;
     }
     EnableWindow(GetDlgItem(GetParent(gTab), kApplyId), enabled);
+}
+
+void ServerSettingsChanged() {
+    UpdateApplyButton();
+    SetStatus(server_settings_page::Pending() ? L"Changes pending. Click Apply." : L"No pending changes.");
 }
 
 void NameChanged() { UpdateApplyButton(); SetStatus(name_editor::Status()); }
@@ -336,12 +343,17 @@ void ShowSelectedTab() {
         SetStatus(name_editor::Status());
     } else if (gActiveTab == Tab::Hud) {
         SetStatus(HudAspectMode() != gAppliedHudAspect ? L"Changes pending. Click Apply." : L"No pending changes.");
+    } else if (gActiveTab == Tab::ServerSide) {
+        ServerSettingsChanged();
+    } else if (gActiveTab == Tab::Settings) {
+        SetStatus(HasPendingSettings() ? L"Changes pending. Click Apply." : L"No pending changes.");
     }
 
     const HWND window = GetParent(gTab);
     const bool crosshair = gActiveTab == Tab::Crosshair;
     ShowWindow(gStatus, crosshair ? SW_HIDE : SW_SHOW);
-    ShowWindow(GetDlgItem(window, kDefaultsId), gActiveTab == Tab::Settings ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(window, kDefaultsId), (gActiveTab == Tab::Settings || gActiveTab == Tab::ServerSide) ? SW_SHOW : SW_HIDE);
+    SetWindowTextW(GetDlgItem(window, kDefaultsId), gActiveTab == Tab::ServerSide ? L"Reset to Defaults" : L"Defaults");
     ShowWindow(GetDlgItem(window, kApplyId), SW_SHOW);
     ShowWindow(GetDlgItem(window, kLoadCrosshairId), crosshair ? SW_SHOW : SW_HIDE);
     SetWindowTextW(GetDlgItem(window, kApplyId), crosshair ? L"Apply Crosshair" : L"Apply");
@@ -368,14 +380,15 @@ void Layout(HWND window) {
     const bool crosshair = gActiveTab == Tab::Crosshair;
     const int saveWidth = crosshair ? 120 : buttonWidth;
     const int reloadWidth = crosshair ? 170 : buttonWidth;
+    const int defaultsWidth = gActiveTab == Tab::ServerSide ? 134 : buttonWidth;
     MoveWindow(GetDlgItem(window, kApplyId), client.right - margin - saveWidth, bottomY,
                saveWidth, buttonHeight, TRUE);
     MoveWindow(GetDlgItem(window, kLoadCrosshairId), client.right - margin * 2 - saveWidth - reloadWidth,
                bottomY, reloadWidth, buttonHeight, TRUE);
-    MoveWindow(GetDlgItem(window, kDefaultsId), client.right - margin * 2 - buttonWidth * 2,
-               bottomY, buttonWidth, buttonHeight, TRUE);
+    MoveWindow(GetDlgItem(window, kDefaultsId), client.right - margin * 2 - saveWidth - defaultsWidth,
+               bottomY, defaultsWidth, buttonHeight, TRUE);
     MoveWindow(gStatus, margin, bottomY + 6,
-               client.right - margin * 4 - buttonWidth * 2, 22, TRUE);
+               std::max(0, static_cast<int>(client.right) - margin * 4 - saveWidth - defaultsWidth), 22, TRUE);
 }
 
 constexpr int CategoryHeight(const SettingCategory& category) {
@@ -685,6 +698,17 @@ void ApplyActiveTab(HWND window) {
             name_editor::Save();
             NameChanged();
             break;
+        case Tab::ServerSide:
+            if (!server_settings_page::Pending()) break;
+            if (server_settings_page::Save(gIniPath)) {
+                SetStatus(L"Applied. Restart the server to use the new settings.");
+            } else {
+                SetStatus(L"Could not save the configuration file.");
+                MessageBoxW(window,L"Could not write bhd_player_config.ini. Check that the folder is writable.",
+                            L"Save failed",MB_OK|MB_ICONERROR);
+            }
+            UpdateApplyButton();
+            break;
         case Tab::Count:
             break;
     }
@@ -724,6 +748,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             SendMessageW(gHudAspect, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Super Ultrawide 32:9"));
             MakeControl(hudPage, L"STATIC", L"Adaptive matches the current game resolution. Fixed modes use the selected aspect ratio. In-game windows stay centered.", SS_LEFT, 18, 80, 450, 44);
             Page(Tab::NameEditor) = name_editor::Create(window, gFont, NameChanged);
+            Page(Tab::ServerSide) = server_settings_page::Create(window,gFont,gBoldFont,ServerSettingsChanged);
+            if (!Page(Tab::ServerSide)) return -1;
             CreateSettingsControls(Page(Tab::Settings));
             gStatus = MakeControl(window, L"STATIC", L"", SS_LEFT, 0, 0, 0, 0);
             MakeControl(window, L"BUTTON", L"Defaults", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 0, 0, kDefaultsId);
@@ -732,6 +758,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             patch_settings::BuildIniPath(gIniPath);
             aimpoint_editor::Load(gIniPath);
             LoadHudAspect();
+            server_settings_page::Load(gIniPath);
             LoadSettings(false);
             ShowSelectedTab();
             return 0;
@@ -755,12 +782,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 case kLoadCrosshairId:
                     if (gActiveTab == Tab::Crosshair) crosshair_editor::LoadCurrentCrosshair();
                     return 0;
-                case kDefaultsId: LoadSettings(true); return 0;
+                case kDefaultsId:
+                    if (gActiveTab == Tab::ServerSide) server_settings_page::Reset();
+                    else if (gActiveTab == Tab::Settings) LoadSettings(true);
+                    return 0;
             }
             break;
         case WM_MOUSEWHEEL:
-            if (gActiveTab == Tab::Settings) {
-                SendMessageW(Page(Tab::Settings), message, wParam, lParam);
+            if (gActiveTab == Tab::Settings || gActiveTab == Tab::ServerSide) {
+                SendMessageW(Page(gActiveTab), message, wParam, lParam);
                 return 0;
             }
             break;

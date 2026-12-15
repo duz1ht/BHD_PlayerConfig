@@ -8,7 +8,7 @@ add_library(winmm SHARED src/winmm_proxy.cpp src/bhd_patches.cpp src/game_window
     src/high_frequency_camera.cpp src/high_frequency_camera_math.cpp
     src/camera_position.cpp src/camera_position_math.cpp
     src/high_frequency_viewmodel.cpp src/high_frequency_viewmodel_math.cpp
-    src/remote_player_interpolation.cpp
+    src/remote_player_interpolation.cpp src/bandwidth_saving_policy.cpp
     src/animation_blend_fix.cpp src/audio_volume_fix.cpp src/particle_vertex_write_fix.cpp src/particle_depth_sort.cpp src/particle_batching.cpp src/particle_buffer_upload.cpp
     src/allow_high_resolution_fonts.cpp src/fnt_layout.cpp src/hud_aspect_ratio.cpp src/aimpoint.cpp src/aimpoint_config.cpp
     src/pixel_perfect_crosshair.cpp src/pixel_perfect_crosshair_math.cpp
@@ -34,6 +34,7 @@ target_link_libraries(winmm PRIVATE shlwapi)
 
 add_executable(bhd_player_config WIN32
     src/player_config.cpp
+    src/server_settings_page.cpp
     src/name_editor.cpp
     src/crosshair_editor.cpp
     src/aimpoint_editor.cpp
@@ -56,6 +57,19 @@ file(GENERATE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(server_settings_page_test tests/server_settings_page_test.cpp src/server_settings_page.cpp)
+    target_include_directories(server_settings_page_test PRIVATE src)
+    target_compile_features(server_settings_page_test PRIVATE cxx_std_17)
+    target_compile_definitions(server_settings_page_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+    target_link_libraries(server_settings_page_test PRIVATE comctl32)
+    add_test(NAME server_settings_page COMMAND server_settings_page_test)
+
+    add_executable(bandwidth_saving_policy_test tests/bandwidth_saving_policy_test.cpp src/bandwidth_saving_policy.cpp)
+    target_include_directories(bandwidth_saving_policy_test PRIVATE src)
+    target_compile_features(bandwidth_saving_policy_test PRIVATE cxx_std_17)
+    target_compile_definitions(bandwidth_saving_policy_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    add_test(NAME bandwidth_saving_policy COMMAND bandwidth_saving_policy_test)
+
     add_executable(telemetry_csv_test tests/telemetry_csv_test.cpp)
     target_include_directories(telemetry_csv_test PRIVATE src)
     target_compile_features(telemetry_csv_test PRIVATE cxx_std_17)

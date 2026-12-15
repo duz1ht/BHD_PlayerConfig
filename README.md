@@ -1,6 +1,6 @@
 # BHD Player Config
 
-A `winmm.dll` proxy with quality-of-life improvements for **Delta Force: Black Hawk Down** (`dfbhd.exe`). The DLL forwards Windows multimedia calls to the original 32-bit system WinMM library and applies the patches selected in `bhd_player_config.ini`, with built-in defaults when keys are absent. The project also includes a standalone configurator for settings, crosshairs, Aimpoints, HUD layout and player names.
+A `winmm.dll` proxy with quality-of-life improvements for **Delta Force: Black Hawk Down** (`dfbhd.exe`). The DLL forwards Windows multimedia calls to the original 32-bit system WinMM library and applies the patches selected in `bhd_player_config.ini`, with built-in defaults when keys are absent. The project also includes a standalone configurator for settings, crosshairs, Aimpoints, HUD layout, player names and server-side bandwidth policy.
 
 ## Installation
 
@@ -32,8 +32,9 @@ The configurator always reads and writes `bhd_player_config.ini` beside its own 
 | **Aimpoint** | Independent customization of the three native CAR15 and CAR15/M203 reticle slots, with a preview. |
 | **HUD** | Adaptive Aspect Ratio (default), Original Game (4:3 Stretched), 4:3 Non-Stretched, 16:9, 21:9 or 32:9. |
 | **Name Editor** | Edits existing player names in `dfvplr.sav` using the Character Map. |
+| **Server Side** | [Bandwidth Saving Policy](#server-side): independent host-only network settings. |
 
-**Apply** saves the active page's pending changes (called **Apply Crosshair** on the Crosshair page). **Defaults** on Settings loads the project defaults into the controls without saving. Restart the game after applying DLL settings.
+**Apply** saves the active page's pending changes (called **Apply Crosshair** on the Crosshair page). **Defaults** on Settings loads the project defaults into the controls without saving. Restart the game after applying DLL settings. See [Server Side](#server-side) for the independent server configuration workflow.
 
 The Name Editor requires the game's existing `dfvplr.sav` beside the application. Names must contain 1-15 supported characters. The editor checks whether the save has changed on disk before applying, writes through a temporary file and creates `dfvplr.sav.bak`. Close the game before editing names.
 
@@ -185,9 +186,9 @@ smoothing is shared with the weapon, including when raw mouse rotation is off.
 History is rebased across position discontinuities. Weapon simulation, firing
 and networking remain native.
 
-#### Complete default configuration
+#### Client-side default configuration
 
-The following is the shipped INI without comments. All three Aimpoint slots use their original appearance by default; the custom values are retained for later use.
+The following are the client-side sections of the shipped INI without comments. All three Aimpoint slots use their original appearance by default; the custom values are retained for later use. The server-side defaults are documented separately under [Server Side](#server-side).
 
 ```ini
 [PatchGroups]
@@ -305,6 +306,163 @@ Camera and remote-player telemetry write CSV files; particle batching and
 buffer upload telemetry expose diagnostic counters. All four telemetry switches
 are disabled by default. Enable only the capture needed for investigation,
 restart the game, and disable it again before benchmarking.
+
+## Server Side
+
+### Bandwidth Saving Policy
+
+The **Server Side** tab provides nine independent controls over the original
+multiplayer host's bandwidth-saving mechanisms. These controls are intended
+to relax legacy update restrictions and reduce uneven player prioritization,
+while retaining the original network message format, simulation tick rate,
+and negotiated transmission interval.
+
+Only the server needs the DLL for these settings. Unmodified DFBHD 1.5.0.5
+clients can benefit from the resulting updates, as demonstrated in the live
+tests below. These controls are independent of client-side rendering,
+interpolation, input and other quality-of-life features.
+
+All nine settings default to the original game behavior. Select the desired
+values in **Server Side > Bandwidth Saving Policy**, click **Apply**, and
+restart the host. **Reset to Defaults** restores the native values in the
+controls; click **Apply** to save them. Changes are stored only in the
+`[BandwidthSavingPolicy]` INI section. Missing or invalid values fall back to
+their native defaults.
+
+#### Spatial & Contextual Prioritization
+
+These settings control how the host ranks eligible remote players and
+trajectory events. Disabling a priority removes that particular weighting
+rather than disabling the transmission of updates.
+
+| Setting | Original | Available adjustments | Effect |
+| --- | --- | --- | --- |
+| Distance-Based Priority | 100 to 0 over 1,000 world units | 75%, 50%, 25%, Disabled | Reduces the preference for nearby players. Disabled uses a constant distance weight of 100. |
+| Angle-Based Priority | 2x to 8x | 75%, 50%, 25%, Disabled | Reduces view-direction weighting. Disabled uses 1x. |
+| Occlusion-Based Priority | 3x | 2.5x, 2x, 1.5x, Disabled (1x) | Reduces the visibility-based preference. |
+| Team-Based Priority | 1.5x | 1.25x, Disabled (1x) | Reduces the extra weight assigned to opposing-team players. |
+| Trajectory Distance-Based Priority | 1024 to 0 | 75%, 50%, 25%, Disabled | Reduces the distance-based weighting of eligible trajectory events. Disabled uses a constant score of 1024; native exclusions remain. |
+
+#### Update Budgets
+
+These values limit the number of candidate entries examined for each
+recipient per scheduled update cycle. They are not packet counts, guaranteed
+deliveries or independent update frequencies.
+
+| Setting | Original | Available expanded limits |
+| --- | ---: | --- |
+| Player Update Budget | 10 | 15, 20, 30, 40, 50 |
+| World Entity Update Budget | 8 | 12, 16, 24, 32 |
+| Trajectory Event Update Budget | 12 | 18, 24, 36, 48, 64 |
+
+Extra messages are admitted only when the native packet and queue capacity
+permit them, with reserves for normal traffic. Native buffer sizes,
+serialization formats and scheduling are retained. Native world-entity
+distance ordering is unchanged. The expanded limits are experimental ceilings,
+not certified safe maxima.
+
+#### Client-Requested Prioritization
+
+| Setting | Original | Available adjustments |
+| --- | ---: | --- |
+| Client-Requested Priority Budget | 2 | Disabled (0), 1, 3, 4 |
+
+This setting controls how many distinct eligible players can receive special
+priority from client requests. **Disabled (0)** removes that preference, not
+ordinary player updates. The rotating priority opportunity remains active.
+A value of 4 allows more requested players to receive special priority; it
+does not give all players equal priority.
+
+For the most uniform ordinary player prioritization, disable the four spatial
+and contextual player weights and client-requested priority, then select a
+player budget sufficient for the number of eligible remote players. The
+available budget and native eligibility rules still govern actual delivery.
+
+#### Server-side INI configuration
+
+The following are the shipped native defaults:
+
+```ini
+[BandwidthSavingPolicy]
+DistancePriorityStrength=100
+AnglePriorityStrength=100
+OcclusionPriorityMultiplierX4=12
+TeamPriorityMultiplierX4=6
+TrajectoryPriorityStrength=100
+PlayerUpdateBudget=10
+WorldEntityUpdateBudget=8
+TrajectoryEventUpdateBudget=12
+ClientRequestedPriorityBudget=2
+```
+
+The three strength keys accept 100, 75, 50, 25 or 0. The occlusion multiplier
+key accepts 12, 10, 8, 6 or 4; the team multiplier key accepts 6, 5 or 4.
+These two keys store quarter units, while the GUI displays actual
+multipliers. Budget keys accept the values listed above, including the
+original defaults. Client-requested priority accepts 0 through 4.
+
+#### Live multiplayer A/B validation
+
+On December 15, 2026, the original server and the modified server were
+tested using the same DFBHD 1.5.0.5 executable, with 13 active players
+(12 remote recipients). Each session included five minutes of randomized
+gameplay inputs and approximately 90 seconds of detailed packet inspection
+from the same unmodified remote client. The modified configuration used
+all five priority weights disabled, budgets of 50 / 32 / 64, and
+Client-Requested Priority Budget set to 0.
+
+| Metric | Original | Modified server | Change |
+| --- | ---: | ---: | ---: |
+| Server tick rate | 62.520 Hz | 62.459 Hz | Essentially unchanged |
+| Client receive sequence rate | 20.83 Hz | 20.83 Hz | Essentially unchanged |
+| Remote players updated per packet | 10 | 12 | +20% |
+| Packets containing all 12 remote players | 0% | 100% | +100 percentage points |
+| Mean update frequency per remote player | 17.36 Hz | 20.83 Hz | +20% |
+| Lowest observed individual update frequency | 3.53 Hz | 20.83 Hz | 5.90x |
+| Mean world updates per packet | 1.33 | 5.00 | +275% |
+| Mean game packet size | 344.42 bytes | 494.24 bytes | +43.50% |
+| Median client receive rate | 7.15 kB/s | 10.45 kB/s | +46.05% |
+| Aggregate server outbound game data | 89.25 kB/s | 120.75 kB/s | +35.30% |
+| Peak sampled remote queue occupancy | 19/1024 | 26/1024 | 1.86% to 2.54% |
+| Observed receive sequence skips | 0 | 0 | None observed |
+| Observed disconnects | 0 | 0 | None observed |
+
+All 1,875 parsed packets from the modified session contained updates for
+each of the 12 remote players, while all 1,876 original-session packets
+contained exactly 10. Every remote player in the modified session was
+updated at approximately 20.83 Hz during that window. The slowest observed
+original player stream averaged 3.53 Hz (approximately 283 ms between
+updates), compared with approximately 48 ms for every modified player
+stream. These intervals describe update frequency, not network latency.
+
+The client received approximately 3.75 times as many world-entity messages
+per packet. Earlier server-side diagnostics also confirmed admissions
+beyond the original world and player budgets. The additional median
+client-side game-data cost was approximately 3.29 kB/s.
+
+#### Validation scope and limitations
+
+The results establish original-client compatibility and expanded player and
+world update delivery for the tested 13-player scenario. They do not certify
+every setting independently or the maximum configured budgets. Neither A/B
+session exceeded the original trajectory limit of 12 events per cycle;
+the largest observed trajectory message counts per packet were 3 in the
+original session and 2 in the modified session.
+
+Gameplay activity and exact sampling windows differed between runs. Server
+bandwidth and queue values come from separate 20-second samples, and CPU
+activity was not fully matched. Reported bandwidth excludes protocol
+overhead. Receive sequence and framing checks are not a wire-level packet
+loss, retransmission or fragmentation audit. Higher-population and prolonged
+stress testing, individual intermediate settings, controlled CPU comparisons
+and trajectory-budget expansion remain open.
+
+For implementation details and complete validation evidence, see the
+[technical audit](docs/BandwidthSavingPolicyTechnicalAudit.md),
+[spatial priorities](docs/BandwidthSavingPolicySpatialPrioritization.md),
+[update budgets](docs/BandwidthSavingPolicyUpdateBudgets.md),
+[client-requested priority](docs/BandwidthSavingPolicyClientRequestedPrioritization.md)
+and [runtime validation and A/B comparison](docs/BandwidthSavingPolicyRuntimeValidation.md).
 
 ## Building
 
